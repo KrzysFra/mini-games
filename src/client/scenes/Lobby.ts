@@ -1,9 +1,13 @@
-import { Cameras, GameObjects, Math as PMath, Scene, Time } from 'phaser'
+import { Cameras, GameObjects, Input, Math as PMath, Scene, Time } from 'phaser'
 import type { Room } from '@colyseus/sdk'
-import { NAME_MAX_LENGTH } from '@shared/constants'
+import { MAX_PLAYERS_PER_ROOM, NAME_MAX_LENGTH } from '@shared/constants'
+import { localPlayerName, MAX_LOCAL_PLAYERS } from '@shared/local-players'
 import { isValidPlayerName, sanitizePlayerName } from '@shared/player-name'
 import { client } from '@core/network'
 import { loadPlayerName, savePlayerName } from '@core/player-name'
+import {
+  claimPad, gamepadProblem, localPlayerCount, padIndexOfSlot, padOfSlot, PAD_A, PAD_B, PAD_BACK, releasePad, shortPadName,
+} from '@core/local-players'
 import { hasResumableSession, leaveCurrentRoom, resumeSession, setCurrentRoom } from '@core/session'
 import { SANDBOX_GAME, SANDBOX_ROOM } from '@core/sandbox'
 import { createButton, setButtonEnabled, textStyle, titleStyle } from '@core/ui'
@@ -14,8 +18,8 @@ import { GameSelectionRoom } from './GameSelectionRoom'
 export interface RoomListing {
   roomId: string
   name: string
-  clients: number
-  maxClients: number
+  /** Players in it (a connection may bring several local players). */
+  players: number
   /** Locked rooms reject joins; shown like full ones. */
   locked: boolean
 }
@@ -27,14 +31,13 @@ interface ListedRoom {
   clients: number
   maxClients: number
   locked?: boolean
-  metadata?: { title?: string }
+  metadata?: { title?: string, players?: number }
 }
 
 const toListing = (room: ListedRoom): RoomListing => ({
   roomId: room.roomId,
   name: room.metadata?.title ?? room.name,
-  clients: room.clients,
-  maxClients: room.maxClients,
+  players: room.metadata?.players ?? room.clients,
   locked: room.locked === true,
 })
 
@@ -45,7 +48,7 @@ const NAME_SYNC_DELAY = 300
 type ConnectionStatus = 'resuming' | 'connecting' | 'connected' | 'reconnecting' | 'failed'
 
 const PANEL_WIDTH = 1400
-const LIST_TOP = 300
+const LIST_TOP = 420
 const LIST_BOTTOM_MARGIN = 60
 const ROW_HEIGHT = 70
 const COL_NAME = 40
@@ -54,6 +57,11 @@ const COL_ID = 960
 const SCROLL_SPEED = 0.6
 const SCROLLBAR_WIDTH = 12
 const HEADER_Y = 190
+/** The local players strip: one box per slot, between the header and the room list. */
+const LOCAL_Y = 290
+const LOCAL_HEIGHT = 64
+const LOCAL_GAP = 20
+const LOCAL_HINT_Y = 345
 
 /**
  * The list lives far off to the side of the world and is shown only through `listCam`,
@@ -66,6 +74,15 @@ const COLOR_ROW_A = 0x3d464a
 const COLOR_ROW_B = 0x353d40
 const COLOR_SCROLL_TRACK = 0x262b2d
 const COLOR_SCROLL_THUMB = 0x7d8f96
+const COLOR_LOCAL_EMPTY = 0x262b2d
+const COLOR_LOCAL_TAKEN = 0x3d464a
+const COLOR_OWN_SLOT = 0xe0c068
+
+/** One box of the local players strip. */
+interface LocalSlotView {
+  bg: GameObjects.Rectangle
+  label: GameObjects.Text
+}
 
 export class Lobby extends Scene {
   rooms = new Map<string, RoomListing>()
@@ -80,6 +97,10 @@ export class Lobby extends Scene {
   nameBlink: Animation
   playerName = ''
   errorText: GameObjects.Text
+  localSlots: LocalSlotView[] = []
+  localHint: GameObjects.Text
+  /** What the local players strip last showed (redrawn only when it changes). */
+  localKey = ''
 
   /** Connection to the server's `lobby` room: the room list, and our name on the server. */
   lobbyRoom: Room | undefined
@@ -128,6 +149,7 @@ export class Lobby extends Scene {
       .setOrigin(0.5)
 
     this.createNameInput(panelLeft, HEADER_Y)
+    this.createLocalPlayers(panelLeft)
 
     // Column headers
     const headerY = LIST_TOP - 40
@@ -165,6 +187,68 @@ export class Lobby extends Scene {
     this.events.once('destroy', () => this.dispose())
 
     this.start()
+  }
+
+  /**
+   * The local players strip: up to `MAX_LOCAL_PLAYERS` people on this tab, each with a gamepad
+   * (the first also has the keyboard). A on a pad claims a slot, B / Back gives it back; rooms are
+   * then created / joined with that many players.
+   */
+  private createLocalPlayers(panelLeft: number) {
+    const width = (PANEL_WIDTH - (MAX_LOCAL_PLAYERS - 1) * LOCAL_GAP) / MAX_LOCAL_PLAYERS
+    this.localSlots = []
+    this.localKey = ''
+    for (let slot = 0; slot < MAX_LOCAL_PLAYERS; slot++) {
+      const x = panelLeft + slot * (width + LOCAL_GAP)
+      this.localSlots.push({
+        bg: this.add.rectangle(x, LOCAL_Y, width, LOCAL_HEIGHT, COLOR_LOCAL_EMPTY).setOrigin(0, 0.5),
+        label: this.add.text(x + 20, LOCAL_Y, '', textStyle(24)).setOrigin(0, 0.5),
+      })
+    }
+    this.localHint = this.add.text(panelLeft, LOCAL_HINT_Y, '', textStyle(20, '#9fb3bb')).setOrigin(0, 0.5)
+
+    this.input.gamepad?.on('down', (pad: Input.Gamepad.Gamepad, button: Input.Gamepad.Button) => {
+      const before = localPlayerCount()
+      if (button.index === PAD_A) claimPad(pad.index)
+      else if (button.index === PAD_B || button.index === PAD_BACK) releasePad(pad.index)
+      else return
+      this.updateLocalPlayers()
+      // Join buttons depend on how many seats we need
+      if (localPlayerCount() !== before) this.renderList()
+    })
+    this.updateLocalPlayers()
+  }
+
+  /** Redraw the local players strip if anything in it changed (names, pads coming and going). */
+  private updateLocalPlayers() {
+    const gamepad = this.input.gamepad
+    const problem = gamepadProblem(gamepad)
+    const count = localPlayerCount()
+    const texts = this.localSlots.map((_, slot) => {
+      if (slot >= count) return slot === count && !problem ? 'Press A on a gamepad to join' : ''
+      const pad = padOfSlot(gamepad, slot)
+      const padName = pad ? shortPadName(pad)
+        // Browsers only reveal a pad after one of its buttons is pressed with the page focused
+        : padIndexOfSlot(slot) !== undefined ? 'gamepad? press a button' : ''
+      const who = localPlayerName(this.playerName || 'Player', slot)
+      return slot === 0 ? `${who} · keyboard${padName ? ` + ${padName}` : ''}` : `${who} · ${padName}`
+    })
+    const hint = problem ?? 'Gamepads: A to join as a local player, B / Back to leave'
+    const key = texts.join('|') + hint
+    if (key === this.localKey) return
+    this.localKey = key
+
+    this.localSlots.forEach((view, slot) => {
+      const taken = slot < count
+      view.bg.setFillStyle(taken ? COLOR_LOCAL_TAKEN : COLOR_LOCAL_EMPTY)
+        .setStrokeStyle(3, taken ? COLOR_OWN_SLOT : 0x000000)
+      view.label.setText(texts[slot]).setColor(taken ? '#ffffff' : '#6c777b')
+    })
+    this.localHint.setText(hint)
+  }
+
+  update() {
+    this.updateLocalPlayers()
   }
 
   /** Resume the game room from before a page reload if possible, otherwise join the lobby. */
@@ -230,7 +314,7 @@ export class Lobby extends Scene {
     let room: Room
     let key: string
     try {
-      room = await client.joinOrCreate(SANDBOX_ROOM, { game, name: this.playerName })
+      room = await client.joinOrCreate(SANDBOX_ROOM, { game, name: this.playerName, localPlayers: localPlayerCount() })
       if (this.disposed) {
         room.leave().catch(() => {})
         return
@@ -379,11 +463,11 @@ export class Lobby extends Scene {
   }
 
   private onCreateRoom() {
-    this.enterRoom(() => client.create(GAME_ROOM, { name: this.playerName }))
+    this.enterRoom(() => client.create(GAME_ROOM, { name: this.playerName, localPlayers: localPlayerCount() }))
   }
 
   private onJoinRoom(room: RoomListing) {
-    this.enterRoom(() => client.joinById(room.roomId, { name: this.playerName }))
+    this.enterRoom(() => client.joinById(room.roomId, { name: this.playerName, localPlayers: localPlayerCount() }))
   }
 
   /** Create or join a game room, then leave the lobby and switch to the room's scene. */
@@ -478,12 +562,13 @@ export class Lobby extends Scene {
   }
 
   private createRow(room: RoomListing, y: number, color: number) {
-    const full = room.locked || room.clients >= room.maxClients
+    // Full for us: not enough free seats for all our local players
+    const full = room.locked || room.players + localPlayerCount() > MAX_PLAYERS_PER_ROOM
     const midY = ROW_HEIGHT / 2
 
     const bg = this.add.rectangle(0, 0, PANEL_WIDTH, ROW_HEIGHT - 4, color).setOrigin(0)
     const name = this.add.text(COL_NAME, midY, room.name, textStyle(32)).setOrigin(0, 0.5)
-    const players = this.add.text(COL_PLAYERS, midY, `${room.clients} / ${room.maxClients}`,
+    const players = this.add.text(COL_PLAYERS, midY, `${room.players} / ${MAX_PLAYERS_PER_ROOM}`,
       textStyle(32, full ? '#d9776c' : '#ffffff')).setOrigin(0, 0.5)
     const id = this.add.text(COL_ID, midY, room.roomId, textStyle(26, '#9fb3bb')).setOrigin(0, 0.5)
     const join = createButton(this, PANEL_WIDTH - 100, midY - 2, 160, 50, full ? 'Full' : 'Join',

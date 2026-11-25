@@ -23,6 +23,8 @@ src/server/            Colyseus server — app.config.ts (Vite serverEntry), roo
 src/client/            Phaser client — main.ts (entry, game switcher), core/ (shared client services)
 src/client/core/network.ts   the single shared Colyseus Client (same-origin endpoint)
 src/client/core/player-name.ts   player name persisted in localStorage (load/save, failure-safe)
+src/client/core/local-players.ts   this tab's local players: pad index per slot (sessionStorage), claimPad/releasePad,
+                        padOfSlot/slotOfPad, PAD_* button indices; see Local players in Notes
 src/client/core/ui.ts   shared menu widgets: createButton / setButtonEnabled / setButtonLabel, textStyle, titleStyle,
                         HTML ones for panels over the game: createHtmlButton, htmlInputStyle
 src/client/core/sandbox.ts   `SANDBOX_GAME` from `VITE_SANDBOX` (dev only), see Sandbox mode in Notes
@@ -83,10 +85,12 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   `schema({...})` / `t.*` API plus `SchemaType<>` type exports (not decorators).
 - **Player input**: sent through `Room.defineInput()` with a `sanitize` clamp — never trust client values.
   Simulation runs on a fixed timestep (`setFixedTimestep`, `TICK_RATE` in `shared/constants.ts`).
-  `GameSelectionRoom` has one input schema for every mini-game, `GameInput` (`x`, `y` axes clamped to -1..1,
-  `buttons` bitmask, see `INPUT_BUTTONS`); an empty tick repeats the player's last input (`idle`). Its fixed
-  tick steps the running `ServerMiniGame` (created by `startGame()` when `phase` becomes `"playing"`,
-  disposed by `stopGame()`), which takes exactly one input per player per tick (`inputs.get(id).next()`).
+  `GameSelectionRoom` has one input schema for every mini-game, `GameInput`: per connection, one slot per
+  local player (`x`, `y`, `buttons` = slot 0, `x1`/`y1`/`b1`..`x3`/`y3`/`b3`; axes clamped to -1..1,
+  `buttons` bitmask, see `INPUT_BUTTONS`; read with `slotInput`); an empty tick repeats the connection's last
+  input (`idle`). Its fixed tick steps the running `ServerMiniGame` (created by `startGame()` when `phase`
+  becomes `"playing"`, disposed by `stopGame()`), which takes exactly one input per **connection** per tick
+  (`inputs.get(sessionId).next()`, then each of its players' slots), never one per player.
 - **Physics engines for multiplayer**: use standalone `matter-js` in `src/shared/games/<game>/`, not
   Phaser's Matter plugin (Phaser steps it on its render clock; rollback needs fixed-dt stepping and
   replay, and the server needs the same engine). Phaser only draws.
@@ -102,10 +106,21 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
 ## Notes
 - The `/api/hello`, `/hi` routes are still from the `create-colyseus-app` template.
 - Connection flow: the Lobby joins `lobby` (with `{ name }`) on startup; the server forces the listing
-  filter to `my_room`. Create/Join call `client.create('my_room')` / `joinById` with `{ name }`, then
+  filter to `my_room`. Create/Join call `client.create('my_room')` / `joinById` with `{ name, localPlayers }`, then
   the Lobby leaves `lobby` and starts `GameSelectionRoom`. `GameSelectionRoom` (server) rejects joins without a valid name
   and puts a display `title` ("<name>'s room") in its metadata — the listing's `name` is the room type.
-- Game selection room messages: `setReady` (boolean) and `selectGame` (a `MINI_GAMES` id; any player may
+- **Local players** (couch multiplayer, up to `MAX_LOCAL_PLAYERS` = 4 per tab, XInput's limit): one connection
+  carries all of a tab's players. Player ids are `localPlayerId(sessionId, slot)` (`shared/local-players.ts`;
+  slot 0 = the plain sessionId, others `"<sessionId>:<slot>"`); `players`, `cars`, winners etc. are keyed by
+  player id, and `Player.owner`/`slot` say which connection and slot. Slot 0 is the keyboard (+ mouse) and its
+  pad; extra players are named `"<name> 2"`.. (`localPlayerName`). They're set up in the Lobby's strip (A on a
+  pad claims a slot, B/Back frees it; `core/local-players.ts`, kept in sessionStorage); to change them, leave
+  the room. With no pad claimed, slot 0 uses `pad1`. Seats are players: the server rejects a join that
+  doesn't fit (`players + localPlayers > MAX_PLAYERS_PER_ROOM`), locks the room when full (`updateCapacity`;
+  not in the sandbox) and lists `metadata.players`. Gamepads are enabled game-wide (`input: { gamepad: true }`
+  in `main.ts`); `PAD_A`/`PAD_B`/`PAD_BACK`/`PAD_START` are standard-mapping indices.
+- Game selection room messages: `setReady` (`{ slot, ready }`, or a boolean for slot 0; A on a pad toggles its
+  player, the Ready button slot 0) and `selectGame` (a `MINI_GAMES` id; any player may
   switch, and switching resets everyone's `ready`). Both only apply while `phase` is `"selection"`.
 - Room settings (gear button): `state.gameSettings` maps a `MINI_GAMES` id → its settings as JSON
   (missing = the game's defaults). `setGameSettings` (`{ game, settings }`, `settings: null` = defaults;
@@ -117,12 +132,13 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
 - Room `phase`: `"selection"` → `"playing"` once every player is ready (checked on `setReady` and on leave).
   Clients follow it: GameSelectionRoom starts the selected game's scene via the registry (`car-roquelike` →
   `CarRoquelikeGame`, the placeholder entries → `PlaceholderGame`), which goes back if the phase returns to `"selection"`.
-- Placeholder game messages (no payload, `"playing"` only): `changeColor` — the server picks a random
+- Placeholder game messages (`{ slot }` or no payload = slot 0, `"playing"` only; a pad's buttons send them
+  for its player): `changeColor` — the server picks a random
   `Player.color`; dots start at `DEFAULT_DOT_COLOR` (red). `escape` (Escape key) — sets `Player.escaped`
   ("ESC" in the dot); once every player has escaped (checked on `escape` and on leave) the phase returns
   to `"selection"` and everyone's `ready`/`escaped`/`color` reset.
 - **car-roquelike**: server-authoritative matter world (`CarRoquelikeSim`, 30 inputs/s, physics
-  sub-stepped ×2 = 60 Hz, `patchRate` = one tick); every car's full state is in `state.cars` (by sessionId,
+  sub-stepped ×2 = 60 Hz, `patchRate` = one tick); every car's full state is in `state.cars` (by player id,
   `seat` picks spawn/color; cleared when the game ends). The client runs the same `physics.ts` world and
   predicts its own car with `predict.sim` (`@colyseus/sdk` `Predict`): it adopts all server cars on each
   ack and replays unacked inputs. Other cars are predicted in the same world with the input the server
@@ -132,8 +148,10 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   directional: input (`x`, `y`) is the world/screen direction to drive in (+y down; length = throttle,
   0 = brake), and `resolveCarControls` steers toward it (proportional to the angle off, full at
   `CAR_STEER_FULL_ANGLE`), with an automatic handbrake beyond `CAR_AUTO_HANDBRAKE_ANGLE` (80°); there is
-  no reverse. `INPUT_BUTTONS.ACTION` forces the handbrake. Keyboard (WASD/arrows), D-pad and `pad1`'s left
-  stick (round deadzone) are summed and capped at length 1; A/Space = handbrake, Start/Back = escape.
+  no reverse. `INPUT_BUTTONS.ACTION` forces the handbrake. Per local player (`readLocalInputs`): its pad's D-pad
+  and left stick (round deadzone), plus the keyboard (WASD/arrows) for slot 0, summed and capped at length 1;
+  A/Space = handbrake, Start/Back = escape (that player). All local cars are predicted with their slot of the
+  command; only the other connections' cars repeat `inX`/`inY`/`inButtons`.
   Cars without an input coast (wheels straight). Handling (`handling.ts`, `driveCar`, called by
   `stepCarWorld` before each matter update with the resolved controls and the top speed there): an axle
   ("bicycle") model driven by matter forces. `forwardSpeedChange` at the center (engine only below
@@ -193,8 +211,7 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   `carRoundTick`), draws the front at that predicted time (fallen chunks as merged void runs,
   cracking/falling chunks at the edge). The client's world camera fades in from black (`FADE_IN_MS`)
   when the scene starts and whenever the drawn round tick jumps back (a new round).
-  Room tests skip the countdown with the sim's `setRoundTick` (also moves the cars to the end of the running start). The scene enables gamepads itself via
-  `input: { gamepad: true }` in its settings (missing from Phaser 4's `SettingsConfig` type, so it's widened). Camera: the same for everyone, north-up, fixed zoom (`CAMERA_ZOOM`), centered on the road `CAMERA_AHEAD_OF_FRONT` (1000) ahead of the predicted front
+  Room tests skip the countdown with the sim's `setRoundTick` (also moves the cars to the end of the running start). Camera: the same for everyone, north-up, fixed zoom (`CAMERA_ZOOM`), centered on the road `CAMERA_AHEAD_OF_FRONT` (1000) ahead of the predicted front
   (`cameraCenter`); its geometry is shared (`shared/games/car-roquelike/camera.ts`, re-exporting the view size from
   `constants.ts`, `SCREEN_WIDTH/HEIGHT` = the 1920×1080 logical screen) so the server eliminates cars off it;
   the HUD is on a second camera (world and HUD in separate layers, each camera ignores the other).

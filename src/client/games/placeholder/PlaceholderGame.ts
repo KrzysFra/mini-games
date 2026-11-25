@@ -1,5 +1,6 @@
-import { GameObjects } from 'phaser'
+import { GameObjects, Input } from 'phaser'
 import { DEFAULT_DOT_COLOR, MAX_PLAYERS_PER_ROOM } from '@shared/constants'
+import { PAD_BACK, PAD_START, slotOfPad } from '@core/local-players'
 import { textStyle, titleStyle } from '@core/ui'
 import { MiniGameParent } from '../MiniGameScene'
 
@@ -8,6 +9,8 @@ interface PlayerView {
   name: string
   color: number
   escaped: boolean
+  /** The connection (sessionId) the player plays on. */
+  owner: string
 }
 
 interface RoomStateView {
@@ -35,6 +38,7 @@ const COLOR_OWN_SLOT = 0xe0c068
  * Placeholder mini-game (no physics): one dot per player, red at first. Pressing any key gives
  * your dot a random color (picked by the server), and everyone sees it. Escape marks
  * you as done ("ESC" in your dot); once everyone has, the room returns to game selection.
+ * Local players do the same with their gamepad: any button = color, Start / Back = escape.
  */
 export class PlaceholderGame extends MiniGameParent<RoomStateView> {
   slots: Slot[] = []
@@ -57,7 +61,13 @@ export class PlaceholderGame extends MiniGameParent<RoomStateView> {
 
     this.input.keyboard.on('keydown', (e: KeyboardEvent) => {
       if (e.repeat || this.dropped) return
-      this.room.send(e.code === 'Escape' ? 'escape' : 'changeColor')
+      this.room.send(e.code === 'Escape' ? 'escape' : 'changeColor', { slot: 0 })
+    })
+    this.input.gamepad?.on('down', (pad: Input.Gamepad.Gamepad, button: Input.Gamepad.Button) => {
+      const slot = slotOfPad(this.input.gamepad, pad)
+      if (slot < 0 || this.dropped) return
+      const escape = button.index === PAD_START || button.index === PAD_BACK
+      this.room.send(escape ? 'escape' : 'changeColor', { slot })
     })
   }
 
@@ -84,8 +94,8 @@ export class PlaceholderGame extends MiniGameParent<RoomStateView> {
   protected renderState(state: RoomStateView) {
     const players = [...state.players.entries()]
     this.slots.forEach((slot, i) => {
-      const [sessionId, player] = players[i] ?? []
-      const isMe = sessionId === this.room.sessionId
+      const [, player] = players[i] ?? []
+      const isMe = !!player && player.owner === this.room.sessionId
 
       slot.dot.setVisible(!!player)
       slot.name.setVisible(!!player)

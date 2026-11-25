@@ -1,6 +1,7 @@
 import type { InputAPI, StepContext } from "colyseus";
 import { MAX_PLAYERS_PER_ROOM } from "../../../shared/constants.js";
-import { toCarInput, type CarInput } from "../../../shared/games/car-roquelike/controls.js";
+import { toCarInput, type CarInput, type GameInputLike } from "../../../shared/games/car-roquelike/controls.js";
+import { localPlayerId, MAX_LOCAL_PLAYERS, slotInput } from "../../../shared/local-players.js";
 import {
   addCar, clearObstacles, createCarWorld, destroyCarWorld, maintainRoad, readCar, removeCar, runningStartPose,
   spawnObstacles, stepCarRound, type CarWorld,
@@ -24,6 +25,8 @@ export class CarRoquelikeSim implements ServerMiniGame {
   private world: CarWorld = createCarWorld();
   private inputs = new Map<string, CarInput>();
   private eliminated: string[] = [];
+  /** Scratch: one local player's slot of a connection's input. */
+  private wire: GameInputLike = { x: 0, y: 0, buttons: 0 };
   /** The most cars this round has had: a winner is only declared in a round of two or more. */
   private roundCars = 0;
 
@@ -57,21 +60,29 @@ export class CarRoquelikeSim implements ServerMiniGame {
   }
 
   step(ctx: StepContext, inputs: InputAPI<GameInput>) {
-    // A shared world: exactly one input per player per tick (an empty tick repeats the last one,
-    // see the room's `idle` policy), so the server's ack matches what it simulated. Eliminated
-    // players keep sending, and their inputs are consumed too so their acks keep advancing.
-    for (const [sessionId, car] of this.state.cars) {
-      const input = inputs.get(sessionId).next();
-      if (input && this.world.cars.has(sessionId)) {
-        this.inputs.set(sessionId, toCarInput(input, this.inputs.get(sessionId)));
-        car.inX = input.x;
-        car.inY = input.y;
-        car.inButtons = input.buttons;
-      } else {
-        this.inputs.delete(sessionId);
-        car.inX = 0;
-        car.inY = 0;
-        car.inButtons = 0;
+    // A shared world: exactly one input per connection per tick (an empty tick repeats the last
+    // one, see the room's `idle` policy), so the server's ack matches what it simulated; it holds
+    // a slot per local player. Eliminated players keep sending, and their inputs are consumed too
+    // so their acks keep advancing.
+    for (const [owner, player] of this.state.players) {
+      if (player.slot !== 0) { continue; }
+      const input = inputs.get(owner).next();
+      for (let slot = 0; slot < MAX_LOCAL_PLAYERS; slot++) {
+        const id = localPlayerId(owner, slot);
+        const car = this.state.cars.get(id);
+        if (!car) { continue; }
+        if (input && this.world.cars.has(id)) {
+          const wire = slotInput(input, slot, this.wire);
+          this.inputs.set(id, toCarInput(wire, this.inputs.get(id)));
+          car.inX = wire.x;
+          car.inY = wire.y;
+          car.inButtons = wire.buttons;
+        } else {
+          this.inputs.delete(id);
+          car.inX = 0;
+          car.inY = 0;
+          car.inButtons = 0;
+        }
       }
     }
 

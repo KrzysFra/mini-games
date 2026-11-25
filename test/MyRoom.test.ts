@@ -4,7 +4,8 @@ import type { ColyseusTestServer } from "@colyseus/testing";
 import type appConfig from "../src/server/app.config.js";
 import { testServer } from "./server.js";
 import { GameSelectionRoomState } from "../src/server/rooms/schema/MiniGameRoomState.js";
-import { DEFAULT_DOT_COLOR } from "../src/shared/constants.js";
+import { DEFAULT_DOT_COLOR, MAX_PLAYERS_PER_ROOM } from "../src/shared/constants.js";
+import { localPlayerId, MAX_LOCAL_PLAYERS } from "../src/shared/local-players.js";
 import { MINI_GAMES } from "../src/shared/games.js";
 
 describe("testing your Colyseus app", () => {
@@ -24,6 +25,55 @@ describe("testing your Colyseus app", () => {
     assert.ok(player, "a Player is created on join");
     assert.strictEqual(player.name, "Tester");
     assert.strictEqual(player.color, DEFAULT_DOT_COLOR);
+  });
+
+  it("adds a player per local player (gamepad), named after the first, and removes them all on leave", async () => {
+    const room = await colyseus.createRoom<GameSelectionRoomState>("my_room", {});
+    const client1 = await colyseus.connectTo(room, { name: "Tester", localPlayers: 3 });
+
+    const players = [0, 1, 2].map(slot => room.state.players.get(localPlayerId(client1.sessionId, slot)));
+    assert.deepStrictEqual(players.map(p => p?.name), ["Tester", "Tester 2", "Tester 3"]);
+    assert.deepStrictEqual(players.map(p => [p.owner, p.slot]), [0, 1, 2].map(slot => [client1.sessionId, slot]));
+    assert.strictEqual(room.metadata.players, 3, "the listing counts players, not connections");
+
+    // (Someone stays, so the room isn't disposed)
+    const client2 = await colyseus.connectTo(room, { name: "Tester2" });
+    await client1.leave();
+    await room.waitForNextPatch();
+    assert.deepStrictEqual([...room.state.players.keys()], [client2.sessionId], "all of client1's players left");
+    assert.strictEqual(room.metadata.players, 1);
+  });
+
+  it("clamps the local player count, and rejects joins the free seats can't take", async () => {
+    const room = await colyseus.createRoom<GameSelectionRoomState>("my_room", {});
+    await colyseus.connectTo(room, { name: "Tester", localPlayers: 99 });
+    assert.strictEqual(room.state.players.size, MAX_LOCAL_PLAYERS);
+    await colyseus.connectTo(room, { name: "Tester2", localPlayers: MAX_PLAYERS_PER_ROOM - MAX_LOCAL_PLAYERS - 1 });
+
+    await assert.rejects(colyseus.connectTo(room, { name: "Tester3", localPlayers: 2 }), "2 players don't fit in 1 seat");
+    const last = await colyseus.connectTo(room, { name: "Tester3" });
+    assert.strictEqual(room.state.players.size, MAX_PLAYERS_PER_ROOM);
+    assert.strictEqual(room.locked, true, "locked once every seat is taken");
+
+    await last.leave();
+    await room.waitForNextPatch();
+    assert.strictEqual(room.locked, false, "open again");
+  });
+
+  it("toggles each local player's ready flag; the game starts once all are ready", async () => {
+    const room = await colyseus.createRoom<GameSelectionRoomState>("my_room", {});
+    const client1 = await colyseus.connectTo(room, { name: "Tester", localPlayers: 2 });
+    const second = room.state.players.get(localPlayerId(client1.sessionId, 1));
+
+    client1.send("setReady", { slot: 1, ready: true });
+    await room.waitForNextMessage();
+    assert.strictEqual(second.ready, true);
+    assert.strictEqual(room.state.players.get(client1.sessionId).ready, false, "only that slot");
+    assert.strictEqual(room.state.phase, "selection");
+
+    client1.send("setReady", true);
+    await room.waitForNextMessage();
+    assert.strictEqual(room.state.phase, "playing");
   });
 
   it("keeps a dropped player's seat for a reconnect by token (page reload)", async () => {

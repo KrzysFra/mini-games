@@ -1,12 +1,11 @@
 import { Input, type Scene } from 'phaser'
 import { INPUT_BUTTONS } from '@shared/constants'
 import type { GameInputLike } from '@shared/games/car-roquelike/controls'
+import { MAX_LOCAL_PLAYERS, setSlotInput, type LocalGameInput } from '@shared/local-players'
+import { padOfSlot } from '@core/local-players'
 
 /** Stick deflection ignored around the center (= brake); the rest is rescaled to 0..1. */
 const STICK_DEADZONE = 0.15
-/** Standard-mapping button indices (https://w3c.github.io/gamepad/#remapping). */
-export const PAD_START = 9
-export const PAD_BACK = 8
 
 type DriveKeys = Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd' | 'space', Input.Keyboard.Key>
 
@@ -31,14 +30,20 @@ const stickWithDeadzone = (x: number, y: number, out: { x: number, y: number }) 
 const stick = { x: 0, y: 0 }
 
 /**
- * The direction the player wants to drive in, in screen space (= world space, the camera is
- * north-up): keyboard, D-pad and `pad` (pad1)'s left stick added up, at most length 1. The shared
- * physics steers the car toward it (`resolveCarControls`); length 0 brakes. A / Space = handbrake.
+ * The direction one player wants to drive in, in screen space (= world space, the camera is
+ * north-up): keyboard (`keys`, the first local player only), D-pad and `pad`'s left stick added up,
+ * at most length 1. The shared physics steers the car toward it (`resolveCarControls`); length 0
+ * brakes. A / Space = handbrake.
  */
-export function readDriveInput(keys: DriveKeys, pad: Input.Gamepad.Gamepad | undefined, out: GameInputLike) {
-  let x = (keys.right.isDown || keys.d.isDown ? 1 : 0) - (keys.left.isDown || keys.a.isDown ? 1 : 0)
-  let y = (keys.down.isDown || keys.s.isDown ? 1 : 0) - (keys.up.isDown || keys.w.isDown ? 1 : 0)
-  let handbrake = keys.space.isDown
+export function readDriveInput(keys: DriveKeys | undefined, pad: Input.Gamepad.Gamepad | undefined, out: GameInputLike) {
+  let x = 0
+  let y = 0
+  let handbrake = false
+  if (keys) {
+    x = (keys.right.isDown || keys.d.isDown ? 1 : 0) - (keys.left.isDown || keys.a.isDown ? 1 : 0)
+    y = (keys.down.isDown || keys.s.isDown ? 1 : 0) - (keys.up.isDown || keys.w.isDown ? 1 : 0)
+    handbrake = keys.space.isDown
+  }
 
   // Browsers only report a pad after one of its buttons is pressed while the page has focus
   if (pad?.connected) {
@@ -54,4 +59,24 @@ export function readDriveInput(keys: DriveKeys, pad: Input.Gamepad.Gamepad | und
   out.x = length > 1 ? x / length : x
   out.y = length > 1 ? y / length : y
   out.buttons = handbrake ? INPUT_BUTTONS.ACTION : 0
+}
+
+const slotScratch: GameInputLike = { x: 0, y: 0, buttons: 0 }
+
+/**
+ * Every local player's input into the connection's wire input: slot 0 = keyboard + its pad, the
+ * others their own pad; slots without a player (`slots` = how many there are) stay idle.
+ */
+export function readLocalInputs(keys: DriveKeys, gamepad: Input.Gamepad.GamepadPlugin | undefined, slots: number,
+  out: LocalGameInput) {
+  for (let slot = 0; slot < MAX_LOCAL_PLAYERS; slot++) {
+    if (slot < slots) {
+      readDriveInput(slot === 0 ? keys : undefined, padOfSlot(gamepad, slot), slotScratch)
+    } else {
+      slotScratch.x = 0
+      slotScratch.y = 0
+      slotScratch.buttons = 0
+    }
+    setSlotInput(out, slot, slotScratch)
+  }
 }

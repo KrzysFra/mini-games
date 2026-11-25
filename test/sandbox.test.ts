@@ -54,6 +54,15 @@ describe("sandbox room", () => {
     assert.strictEqual(room.state.players.size, MAX_PLAYERS_PER_ROOM);
   });
 
+  it("counts local players toward the cap", async () => {
+    const client1 = await colyseus.sdk.joinOrCreate("sandbox", { game, name: "Tester", localPlayers: 4 });
+    await colyseus.sdk.joinOrCreate("sandbox", { game, name: "Tester2", localPlayers: 3 });
+    await assert.rejects(colyseus.sdk.joinOrCreate("sandbox", { game, name: "Tester3", localPlayers: 2 }), /full/i);
+    const room = colyseus.getRoomById<GameSelectionRoomState>(client1.roomId);
+    assert.strictEqual(room.state.players.size, 7);
+    assert.strictEqual(room.locked, false, "never locked: joinOrCreate must keep finding it");
+  });
+
   it("keeps playing once everyone escaped, resetting the players", async () => {
     const client1 = await colyseus.sdk.joinOrCreate("sandbox", { game, name: "Tester" });
     const client2 = await colyseus.sdk.joinOrCreate("sandbox", { game, name: "Tester2" });

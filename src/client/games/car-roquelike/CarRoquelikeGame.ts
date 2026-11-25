@@ -1,5 +1,5 @@
 import { Predict, type InputHandle, type SimReconciler } from '@colyseus/sdk'
-import { Cameras, GameObjects, Input, Types } from 'phaser'
+import { Cameras, GameObjects, Input } from 'phaser'
 import { MAX_PLAYERS_PER_ROOM, TICK_RATE } from '@shared/constants'
 import { CAR_LENGTH, CAR_WIDTH, WIN_FADE_TICKS, WIN_TEXT_TICKS } from '@shared/games/car-roquelike/constants'
 import { toCarInput, type CarInput, type GameInputLike } from '@shared/games/car-roquelike/controls'
@@ -12,12 +12,14 @@ import {
   removeCar, removeObstacle, stepCarRound, useRoadSeed, writeCar, type CarSnapshot, type CarWorld,
 } from '@shared/games/car-roquelike/physics'
 import { CAMERA_ZOOM, cameraCenter } from '@shared/games/car-roquelike/camera'
+import { localPlayerId, slotInput, type LocalGameInput } from '@shared/local-players'
+import { gamepadProblem, padOfSlot, PAD_BACK, PAD_START, shortPadName, slotOfPad } from '@core/local-players'
 import { SANDBOX_GAME, SANDBOX_ROOM } from '@core/sandbox'
 import { textStyle } from '@core/ui'
 import { MiniGameParent } from '../MiniGameScene'
 import { CpuDrivers } from './CpuDrivers'
 import { DestructionView } from './DestructionView'
-import { addDriveKeys, PAD_BACK, PAD_START, readDriveInput } from './playerInput'
+import { addDriveKeys, readLocalInputs } from './playerInput'
 import { COLOR_DIRT, RoadView } from './RoadView'
 
 /** The fields of the server's room state this scene reads. */
@@ -40,7 +42,7 @@ interface ObstacleView extends CarSnapshot {
 
 interface RoomStateView {
   phase: string
-  players: Map<string, { name: string }>
+  players: Map<string, { name: string, owner: string, slot: number }>
   cars: Map<string, CarView>
   obstacles: Map<string, ObstacleView>
   carRound: number
@@ -121,11 +123,15 @@ const WIN_FADE_OUT_MS = WIN_FADE_TICKS / TICK_RATE * 1000 * 0.9
 export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
   private carWorld: CarWorld
   private predict: Predict
-  private sim: SimReconciler<GameInputLike, WorldPose, PredictedWorld> | undefined
-  private gameInput: InputHandle<GameInputLike>
+  private sim: SimReconciler<LocalGameInput, WorldPose, PredictedWorld> | undefined
+  private gameInput: InputHandle<LocalGameInput>
+  /** Our connection's players by slot (from the room state): all predicted with our inputs. */
+  private localIds: string[] = []
+  private localIdSet = new Set<string>()
   /** Reused input map for stepping: ours from the command, others' last server input (set on adopt). */
   private stepInputs = new Map<string, CarInput>()
   private wireScratch: GameInputLike = { x: 0, y: 0, buttons: 0 }
+  private slotScratch: GameInputLike = { x: 0, y: 0, buttons: 0 }
   private eliminatedScratch: string[] = []
   /** Reused pose; a seat's slot keeps its last value while no car is in it. */
   private worldPose: WorldPose = {
@@ -151,7 +157,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
   private winText: GameObjects.Text
   /** The world is fading (or faded) to black after a win. */
   private winFadingOut = false
-  /** HUD line: whether a gamepad is detected (and which), to debug controller setups in-game. */
+  /** HUD lines: each local player's gamepad (or none), to debug controller setups in-game. */
   private padText: GameObjects.Text
   /** Sandbox only: CPU drivers hosted by this tab (extra connections that drive like players). */
   private cpuDrivers: CpuDrivers | undefined
@@ -165,18 +171,15 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
   private weightSeed: number | undefined
 
   constructor() {
-    // Gamepad input is off by default in Phaser; this scene turns it on for itself. Scene settings
-    // read `input` at runtime (scene/Settings.js), but Phaser 4's SettingsConfig type lacks it.
-    const config: Types.Scenes.SettingsConfig & { input: { gamepad: boolean } } = {
-      key: 'CarRoquelikeGame', input: { gamepad: true },
-    }
-    super(config)
+    super('CarRoquelikeGame')
   }
 
   protected createGame() {
     this.cars = new Map()
     this.obstacleSprites = new Map()
     this.sim = undefined
+    this.localIds = []
+    this.localIdSet = new Set()
     this.carWorld = createCarWorld()
 
     // World (zoomed, scrolling) and HUD (fixed) live on separate cameras
@@ -201,13 +204,13 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
 
     this.keys = addDriveKeys(this)
     this.input.keyboard.on('keydown-ESC', (e: KeyboardEvent) => {
-      if (!e.repeat) this.sendEscape('Escape key')
+      if (!e.repeat) this.sendEscape(0, 'Escape key')
     })
-    // Start (or Back) on pad1 does the same as Escape
+    // Start (or Back) on a local player's pad does the same as Escape, for that player
     this.input.gamepad?.on('down', (pad: Input.Gamepad.Gamepad, button: Input.Gamepad.Button) => {
-      if (pad === this.input.gamepad.pad1 && (button.index === PAD_START || button.index === PAD_BACK)) {
-        this.sendEscape(`gamepad button ${button.index}`)
-      }
+      if (button.index !== PAD_START && button.index !== PAD_BACK) return
+      const slot = slotOfPad(this.input.gamepad, pad)
+      if (slot >= 0) this.sendEscape(slot, `gamepad button ${button.index}`)
     })
 
     // Remote cars: interpolated between server updates (angle separately, so it lerps the short way)
@@ -218,7 +221,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     this.predict.attachAll('obstacles', { fields: ['angle'], mode: 'lerp', delay: 100, angle: true })
     // Same handle for the room's whole life (the SDK caches it). Reliable: WebSocket has no
     // unreliable channel, so 'unreliable' would only add redundant copies (and a console warning)
-    this.gameInput = this.room.input<GameInputLike>({ mode: 'reliable' })
+    this.gameInput = this.room.input<LocalGameInput>({ mode: 'reliable' })
 
     if (SANDBOX_GAME && this.room.name === SANDBOX_ROOM) this.cpuDrivers = new CpuDrivers(this.room)
   }
@@ -291,16 +294,18 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     bar.lineStyle(4, 0x000000, 1).strokeRoundedRect(x0, y0, barWidth, WEIGHT_BAR_HEIGHT, radius)
   }
 
-  /** Start predicting (our car, and the others with it) once the server has given us a car. */
+  /** Start predicting (our cars, and the others with them) once the server has given us a car. */
   private startPrediction() {
-    const me = this.room.sessionId
-    this.sim = this.predict.sim<GameInputLike, WorldPose, PredictedWorld>({
+    this.sim = this.predict.sim<LocalGameInput, WorldPose, PredictedWorld>({
       input: this.gameInput,
       world: { physics: this.carWorld, roundTick: this.state?.carRoundTick ?? 0 },
-      // Exactly what the server does for one tick (countdown, physics, elimination); other cars
-      // repeat their last known input. The round tick is predicted along with the inputs.
+      // Exactly what the server does for one tick (countdown, physics, elimination): each of our
+      // local cars takes its slot of the command, other cars repeat their last known input. The
+      // round tick is predicted along with the inputs.
       step: (ctx, world, command) => {
-        this.stepInputs.set(me, toCarInput(command, this.stepInputs.get(me)))
+        this.localIds.forEach((id, slot) => {
+          this.stepInputs.set(id, toCarInput(slotInput(command, slot, this.slotScratch), this.stepInputs.get(id)))
+        })
         stepCarRound(world.physics, this.stepInputs, world.roundTick, ctx.subSteps, ctx.subDtMs, this.eliminatedScratch)
         world.roundTick++
       },
@@ -368,15 +373,14 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
 
   /** Other cars repeat the input the server last applied to them until the next update. */
   private adoptOtherInputs() {
-    const me = this.room.sessionId
     const cars = this.state?.cars
     if (!cars) return
     for (const id of this.stepInputs.keys()) {
-      if (id !== me && !cars.has(id)) this.stepInputs.delete(id)
+      if (!this.localIdSet.has(id) && !cars.has(id)) this.stepInputs.delete(id)
     }
     const wire = this.wireScratch
     for (const [id, car] of cars) {
-      if (id === me) continue
+      if (this.localIdSet.has(id)) continue
       wire.x = car.inX
       wire.y = car.inY
       wire.buttons = car.inButtons
@@ -385,6 +389,8 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
   }
 
   protected renderState(state: RoomStateView) {
+    this.updateLocalIds(state)
+
     // Sprites for cars that appeared, gone for cars that left (positions are set every frame)
     for (const [id, car] of state.cars) {
       if (!this.cars.has(id)) this.cars.set(id, this.createCarSprite(car.seat))
@@ -412,6 +418,18 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     }
   }
 
+  /** Our connection's players, by slot (the server has them; one per local player we joined with). */
+  private updateLocalIds(state: RoomStateView) {
+    const me = this.room.sessionId
+    const ids: string[] = []
+    for (const player of state.players.values()) {
+      if (player.owner === me) ids[player.slot] = localPlayerId(me, player.slot)
+    }
+    // (Slots are contiguous from 0; a gap would only come from a malformed state)
+    this.localIds = ids.filter(id => id !== undefined)
+    this.localIdSet = new Set(this.localIds)
+  }
+
   /**
    * Whether a car is out of the round: the server says so, or the prediction already dropped it
    * into the void.
@@ -436,7 +454,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     return container
   }
 
-  /** A player's car: colored by its seat, the same for everyone (ours blinks in the countdown). */
+  /** A player's car: colored by its seat, the same for everyone (ours blink in the countdown). */
   private createCarSprite(seat: number): GameObjects.Container {
     const container = this.createCarShape(CAR_COLORS[seat % CAR_COLORS.length], 3, 0x000000)
     this.worldLayer.add(container)
@@ -450,7 +468,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     // then read render positions
     const due = this.predict.tick(time)
     for (let i = 0; i < due && !this.dropped; i++) {
-      readDriveInput(this.keys, this.input.gamepad?.pad1, this.gameInput.data)
+      readLocalInputs(this.keys, this.input.gamepad, Math.max(1, this.localIds.length), this.gameInput.data)
       this.gameInput.send()
     }
 
@@ -508,28 +526,37 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     const win = hasWinner && !this.winFadingOut ? `${state.carWinnerName} has won!!` : ''
     if (this.winText.text !== win) this.winText.setText(win)
 
-    const mine = state?.cars.get(this.room.sessionId)
-    const out = !hasWinner && mine && this.isOut(this.room.sessionId, mine)
-      ? 'Eliminated! Spectating until everyone is out' : ''
+    const out = hasWinner || !state ? '' : this.eliminatedMessage(state)
     if (this.eliminatedText.text !== out) this.eliminatedText.setText(out)
   }
 
+  /** Which of our local players are out of the round ("" = none). */
+  private eliminatedMessage(state: RoomStateView): string {
+    const out = this.localIds.filter(id => {
+      const car = state.cars.get(id)
+      return car && this.isOut(id, car)
+    })
+    if (out.length === 0) return ''
+    if (out.length === this.localIds.length) return 'Eliminated! Spectating until everyone is out'
+    return `Eliminated: ${out.map(id => state.players.get(id)?.name ?? '?').join(', ')}`
+  }
+
+  /** One line per local player: its pad, or why there is none. */
   private updatePadStatus() {
-    const pad = this.input.gamepad?.pad1
-    const status =
-      !window.isSecureContext ? 'Gamepads need localhost or https'
-        : !this.input.gamepad ? 'Gamepads not supported'
-          : pad?.connected ? `Gamepad: ${pad.id}`
-            // Browsers only reveal a pad after one of its buttons is pressed with the page focused
-            : 'No gamepad — press a button on it'
+    const gamepad = this.input.gamepad
+    const status = gamepadProblem(gamepad) ?? Array.from({ length: Math.max(1, this.localIds.length) }, (_, slot) => {
+      const pad = padOfSlot(gamepad, slot)
+      // Browsers only reveal a pad after one of its buttons is pressed with the page focused
+      return `P${slot + 1}: ${pad ? shortPadName(pad, 40) : slot === 0 ? 'keyboard (no gamepad)' : 'no gamepad — press a button on it'}`
+    }).join('\n')
     if (this.padText.text !== status) this.padText.setText(status)
   }
 
-  /** Leaving the game; in the sandbox, once everyone has, all cars respawn. Logged with its source. */
-  private sendEscape(source: string) {
+  /** A local player leaves the game; in the sandbox, once everyone has, all cars respawn. Logged with its source. */
+  private sendEscape(slot: number, source: string) {
     if (this.dropped) return
-    console.info(`[car-roquelike] escape sent (${source})`)
-    this.room.send('escape')
+    console.info(`[car-roquelike] escape sent for P${slot + 1} (${source})`)
+    this.room.send('escape', { slot })
   }
 
   /** Obstacles, like the cars: from the predicted world once predicting (gone once it drops them). */
@@ -549,7 +576,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     }
   }
 
-  /** `blinkOff`: our car is in the off phase of its countdown blink. */
+  /** `blinkOff`: our cars are in the off phase of their countdown blink. */
   private positionCars(state: RoomStateView, pose: WorldPose | undefined, blinkOff: boolean) {
     for (const [id, sprite] of this.cars) {
       const car = state.cars.get(id)
@@ -569,7 +596,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
         angle = this.predict.value(car, 'angle')
       }
       sprite.setPosition(x, y).setRotation(angle)
-        .setAlpha(blinkOff && id === this.room.sessionId ? OWN_BLINK_ALPHA : 1)
+        .setAlpha(blinkOff && this.localIdSet.has(id) ? OWN_BLINK_ALPHA : 1)
     }
   }
 

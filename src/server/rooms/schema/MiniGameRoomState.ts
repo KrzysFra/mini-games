@@ -15,6 +15,13 @@ export const Player = schema({
    * any player. Never counts toward "everyone escaped".
    */
   cpu: t.boolean().default(false),
+  /**
+   * The connection (sessionId) this player plays on: a tab can carry up to `MAX_LOCAL_PLAYERS`,
+   * one per gamepad. The player's id (its key in `players`) is `localPlayerId(owner, slot)`.
+   */
+  owner: t.string().default(""),
+  /** Which of its connection's local players this is (0 = keyboard + first pad). */
+  slot: t.uint8().default(0),
 })
 export type Player = SchemaType<typeof Player>
 
@@ -64,8 +71,9 @@ export const ObstacleCar = schema({
 export type ObstacleCar = SchemaType<typeof ObstacleCar>
 
 /**
- * One player input per fixed tick (`defineInput`), shared by every mini-game that needs
- * continuous input: two analog axes plus a button bitmask.
+ * One input per connection per fixed tick (`defineInput`), shared by every mini-game that needs
+ * continuous input: two analog axes plus a button bitmask per local player (`LocalGameInput` in
+ * `shared/local-players.ts`): slot 0 in `x`, `y`, `buttons`, slots 1..3 in the numbered fields.
  */
 export const GameInput = schema({
   /** car-roquelike: (x, y) = the direction to drive in (+y down), its length the throttle; 0 = brake. */
@@ -73,6 +81,15 @@ export const GameInput = schema({
   y: t.float32(),
   /** Bit flags, see `INPUT_BUTTONS` in `shared/constants.ts`. */
   buttons: t.uint8(),
+  x1: t.float32(),
+  y1: t.float32(),
+  b1: t.uint8(),
+  x2: t.float32(),
+  y2: t.float32(),
+  b2: t.uint8(),
+  x3: t.float32(),
+  y3: t.float32(),
+  b3: t.uint8(),
 })
 export type GameInput = SchemaType<typeof GameInput>
 
@@ -89,7 +106,7 @@ export const GameSelectionRoomState = schema({
    * a game without an entry uses its defaults. Changed with `setGameSettings` during selection.
    */
   gameSettings: t.map("string"),
-  /** car-roquelike: one car per player (by sessionId) while the game runs. */
+  /** car-roquelike: one car per player (by player id) while the game runs. */
   cars: t.map(Car),
   /** car-roquelike: obstacle cars on the road, by id; cleared with each new round. */
   obstacles: t.map(ObstacleCar),
@@ -98,7 +115,7 @@ export const GameSelectionRoomState = schema({
   /** car-roquelike: ticks this round has run (countdown included); drives the destruction front. */
   carRoundTick: t.uint32().default(0),
   /**
-   * car-roquelike: the last car left in a round that had two or more (sessionId; "" = none yet).
+   * car-roquelike: the last car left in a round that had two or more (player id; "" = none yet).
    * Its name is copied (the winner may leave); the round tick it won at times the win text and
    * the fade into the next round (`WIN_TEXT_TICKS`, `WIN_FADE_TICKS`).
    */

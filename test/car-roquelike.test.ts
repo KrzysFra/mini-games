@@ -5,6 +5,7 @@ import type appConfig from "../src/server/app.config.js";
 import { testServer } from "./server.js";
 import type { GameSelectionRoomState } from "../src/server/rooms/schema/MiniGameRoomState.js";
 import { INPUT_BUTTONS } from "../src/shared/constants.js";
+import { localPlayerId } from "../src/shared/local-players.js";
 import { COUNTDOWN_TICKS } from "../src/shared/games/car-roquelike/destruction.js";
 import { CAR_MAX_SPEED, PHYSICS_SUBSTEPS, WIN_FADE_TICKS, WIN_TEXT_TICKS } from "../src/shared/games/car-roquelike/constants.js";
 import type { CarWorld } from "../src/shared/games/car-roquelike/physics.js";
@@ -151,6 +152,33 @@ describe("car-roquelike room", () => {
     assert.deepStrictEqual([other.inX, other.inY, other.inButtons], [0, 0, 0]);
   });
 
+  it("gives every local player a car, driven by its own slot of the connection's input", async () => {
+    const room = await colyseus.createRoom<GameSelectionRoomState>("my_room", {});
+    const client = await colyseus.connectTo(room, { name: "Tester", localPlayers: 3 });
+    client.send("selectGame", GAME);
+    await room.waitForNextMessage();
+    for (let slot = 0; slot < 3; slot++) {
+      client.send("setReady", { slot, ready: true });
+      await room.waitForNextMessage();
+    }
+    assert.strictEqual(room.state.phase, "playing");
+    const ids = [0, 1, 2].map(slot => localPlayerId(client.sessionId, slot));
+    assert.deepStrictEqual([...room.state.cars.keys()].sort(), [...ids].sort(), "one car per local player");
+    skipCountdown(room);
+
+    const input = client.input();
+    for (let i = 0; i < 5; i++) {
+      input.data.x2 = 0.5;
+      input.data.y2 = -1;
+      input.data.b2 = INPUT_BUTTONS.ACTION;
+      input.send();
+      await room.waitForNextSimulationTick();
+    }
+    const [car0, car1, car2] = ids.map(id => room.state.cars.get(id));
+    assert.deepStrictEqual([car2.inX, car2.inY, car2.inButtons], [0.5, -1, INPUT_BUTTONS.ACTION], "slot 2 drives its car");
+    assert.deepStrictEqual([car0.inX, car0.inY, car1.inX, car1.inY], [0, 0, 0, 0], "the other slots are idle");
+  });
+
   it("spawns obstacle cars on the road ahead, driving along it, and clears them when the game ends", async () => {
     const { room, client1, client2 } = await startGame();
     skipCountdown(room);
@@ -193,6 +221,7 @@ describe("car-roquelike room", () => {
     const room = colyseus.getRoomById<GameSelectionRoomState>(client.roomId);
     // What a restore leaves behind: a player who had dropped before the reload, with no seat
     const ghost = room.state.players.get(client.sessionId).clone();
+    ghost.owner = "ghost";
     room.state.players.set("ghost", ghost);
     room.state.carRoundTick = COUNTDOWN_TICKS + 100;
 

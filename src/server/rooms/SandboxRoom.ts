@@ -1,6 +1,7 @@
 import { Client, CloseCode } from "colyseus";
 import { MAX_PLAYERS_PER_ROOM, SANDBOX_CPU_PLAYERS } from "../../shared/constants.js";
 import { isMiniGameId } from "../../shared/games.js";
+import { sanitizeLocalPlayerCount } from "../../shared/local-players.js";
 import { isValidPlayerName, sanitizePlayerName } from "../../shared/player-name.js";
 import { GameSelectionRoom } from "./GameSelectionRoom.js";
 
@@ -28,7 +29,8 @@ export class SandboxRoom extends GameSelectionRoom {
 
   onJoin(client: Client, options: any) {
     // Dropped players waiting to reconnect are still in `players`, so a reload keeps its seat
-    if (this.state.players.size >= MAX_PLAYERS_PER_ROOM) {
+    const count = options?.cpu === true ? 1 : sanitizeLocalPlayerCount(options?.localPlayers);
+    if (this.state.players.size + count > MAX_PLAYERS_PER_ROOM) {
       throw new Error("Sandbox is full.");
     }
 
@@ -55,7 +57,7 @@ export class SandboxRoom extends GameSelectionRoom {
 
     let n = 1;
     while (names.has(`CPU ${n}`)) { n++; }
-    super.onJoin(client, { name: `CPU ${n}` });
+    super.onJoin(client, { name: `CPU ${n}`, localPlayers: 1 });
     this.state.players.get(client.sessionId).cpu = true;
   }
 
@@ -64,6 +66,12 @@ export class SandboxRoom extends GameSelectionRoom {
     if (this.state.players.get(client.sessionId)?.cpu) { return; }
     super.onDrop(client, code);
   }
+
+  /**
+   * Never locked (`joinOrCreate` would open a second sandbox) and not listed: the player cap is
+   * enforced in `onJoin`.
+   */
+  protected updateCapacity() { }
 
   /** Only the (human) players need to escape; CPU drivers never do. */
   protected endIfAllEscaped() {

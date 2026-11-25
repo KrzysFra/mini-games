@@ -1,7 +1,9 @@
-import { GameObjects, Math as PhaserMath, Scene } from 'phaser';
+import { GameObjects, Input, Math as PhaserMath, Scene } from 'phaser';
 import type { Room } from '@colyseus/sdk';
 import { MAX_PLAYERS_PER_ROOM } from '@shared/constants';
 import { MINI_GAMES, miniGameIndex } from '@shared/games';
+import { localPlayerId } from '@shared/local-players';
+import { PAD_A, slotOfPad } from '@core/local-players';
 import { currentRoom, leaveCurrentRoom } from '@core/session';
 import { createButton, setButtonEnabled, setButtonLabel, textStyle, titleStyle } from '@core/ui';
 import { loadMiniGameScene } from '../games/registry';
@@ -11,6 +13,9 @@ import { SettingsPanel } from './SettingsPanel';
 interface PlayerView {
   name: string;
   ready: boolean;
+  /** The connection (sessionId) the player plays on; ours = one of our local players. */
+  owner: string;
+  slot: number;
 }
 
 interface RoomStateView {
@@ -64,7 +69,8 @@ const COLOR_NOT_READY = 0x5a5f61;
 
 /**
  * The room players are in after creating or joining one from the Lobby: pick a mini-game,
- * see who is here, and mark yourself ready.
+ * see who is here, and mark yourself ready. Each local player toggles their own ready with A on
+ * their gamepad; the Ready button is the first local player's (keyboard and mouse).
  */
 export class GameSelectionRoom extends Scene {
   room: Room;
@@ -128,6 +134,12 @@ export class GameSelectionRoom extends Scene {
 
     this.createGameSelection(centerX);
     this.createSlots(centerX);
+
+    this.input.gamepad?.on('down', (pad: Input.Gamepad.Gamepad, button: Input.Gamepad.Button) => {
+      if (button.index !== PAD_A) return;
+      const slot = slotOfPad(this.input.gamepad, pad);
+      if (slot >= 0) this.toggleReady(slot);
+    });
 
     // Room events; the room outlives this scene, so the handlers are removed again on the way out
     const onStateChange = () => this.render();
@@ -266,8 +278,8 @@ export class GameSelectionRoom extends Scene {
 
     const players = [...state.players.entries()];
     this.slots.forEach((slot, i) => {
-      const [sessionId, player] = players[i] ?? [];
-      const isMe = sessionId === this.room.sessionId;
+      const [, player] = players[i] ?? [];
+      const isMe = !!player && player.owner === this.room.sessionId;
 
       slot.bg.setFillStyle(player ? COLOR_PANEL : COLOR_SLOT_EMPTY);
       slot.bg.setStrokeStyle(3, isMe ? COLOR_OWN_SLOT : 0x000000);
@@ -324,9 +336,14 @@ export class GameSelectionRoom extends Scene {
   }
 
   private onToggleReady() {
-    const me = this.me;
-    if (!me || this.dropped) return;
-    this.room.send('setReady', !me.ready);
+    this.toggleReady(0);
+  }
+
+  /** Toggle one of our local players' ready flag. */
+  private toggleReady(slot: number) {
+    const player = this.state?.players.get(localPlayerId(this.room.sessionId, slot));
+    if (!player || this.dropped) return;
+    this.room.send('setReady', { slot, ready: !player.ready });
   }
 
   private onCycleGame(direction: -1 | 1) {

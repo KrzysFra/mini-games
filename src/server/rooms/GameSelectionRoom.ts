@@ -3,6 +3,7 @@ import { DEFAULT_DOT_COLOR, INPUT_BUTTONS_MASK, MAX_PLAYERS_PER_ROOM, TICK_RATE 
 import { hasGameSettings, sanitizeGameSettings } from "../../shared/game-settings.js"
 import { isMiniGameId } from "../../shared/games.js"
 import { PHYSICS_SUBSTEPS } from "../../shared/games/car-roquelike/constants.js"
+import { localPlayerId, localPlayerName, sanitizeLocalPlayerCount, sanitizeSlot } from "../../shared/local-players.js"
 import { isValidPlayerName, sanitizePlayerName } from "../../shared/player-name.js"
 import { serverMiniGame } from "../games/registry.js"
 import type { ServerMiniGame } from "../games/types.js"
@@ -10,20 +11,33 @@ import { GameInput, GameSelectionRoomState, Player } from "./schema/MiniGameRoom
 
 const clampAxis = (value: number) => (Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0)
 
+/** The local player a message is about: `{ slot }` in the payload, otherwise slot 0 (the old payloads). */
+const messageSlot = (message: unknown): number =>
+  (typeof message === "object" && message !== null ? sanitizeSlot((message as { slot?: unknown }).slot) : 0)
+
 export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, input: GameInput }> {
   maxClients = MAX_PLAYERS_PER_ROOM;
   state = new GameSelectionRoomState();
 
   /**
-   * One input per player per fixed tick, for mini-games that simulate continuously. Never trusted:
-   * axes are clamped to -1..1 and unknown buttons dropped. A tick with no input (a packet gap)
-   * repeats the player's last one, so a held key keeps acting.
+   * One input per connection per fixed tick (a slot per local player in it), for mini-games that
+   * simulate continuously. Never trusted: axes are clamped to -1..1 and unknown buttons dropped.
+   * A tick with no input (a packet gap) repeats the connection's last one, so a held key keeps acting.
    */
   inputs = this.defineInput(GameInput, {
     sanitize: (input: GameInput) => {
       input.x = clampAxis(input.x)
       input.y = clampAxis(input.y)
       input.buttons = (input.buttons | 0) & INPUT_BUTTONS_MASK
+      input.x1 = clampAxis(input.x1)
+      input.y1 = clampAxis(input.y1)
+      input.b1 = (input.b1 | 0) & INPUT_BUTTONS_MASK
+      input.x2 = clampAxis(input.x2)
+      input.y2 = clampAxis(input.y2)
+      input.b2 = (input.b2 | 0) & INPUT_BUTTONS_MASK
+      input.x3 = clampAxis(input.x3)
+      input.y3 = clampAxis(input.y3)
+      input.b3 = (input.b3 | 0) & INPUT_BUTTONS_MASK
     },
     idle: ({ latest }) => latest ?? true,
   });
@@ -32,10 +46,14 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
   protected activeGame: ServerMiniGame | undefined;
 
   messages = {
-    /** The player is (or is no longer) ready to start the selected mini-game. */
-    setReady: (client: Client, ready: unknown) => {
+    /**
+     * One of the client's local players is (or is no longer) ready to start the selected
+     * mini-game: `{ slot, ready }`, or just the boolean for slot 0.
+     */
+    setReady: (client: Client, message: unknown) => {
       if (this.state.phase !== "selection") { return }
-      const player = this.state.players.get(client.sessionId)
+      const ready = typeof message === "boolean" ? message : (message as { ready?: unknown } | null)?.ready
+      const player = this.state.players.get(localPlayerId(client.sessionId, messageSlot(message)))
       if (!player || typeof ready !== "boolean") { return }
       player.ready = ready
       this.startIfAllReady()
@@ -79,28 +97,35 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
       }
     },
 
-    /** Placeholder game: the player pressed a key, so their dot gets a random color (picked here, never by the client). */
-    changeColor: (client: Client) => {
+    /**
+     * Placeholder game: a local player (`{ slot }`, default 0) pressed a key, so their dot gets a
+     * random color (picked here, never by the client).
+     */
+    changeColor: (client: Client, message: unknown) => {
       if (this.state.phase !== "playing") { return }
-      const player = this.state.players.get(client.sessionId)
+      const player = this.state.players.get(localPlayerId(client.sessionId, messageSlot(message)))
       if (!player) { return }
       player.color = Math.floor(Math.random() * 0x1000000)
     },
 
-    /** Placeholder game: the player wants to stop. Once everyone has, the room goes back to game selection. */
-    escape: (client: Client) => {
+    /**
+     * A local player (`{ slot }`, default 0) wants to stop the running game. Once everyone has,
+     * the room goes back to game selection.
+     */
+    escape: (client: Client, message: unknown) => {
       if (this.state.phase !== "playing") { return }
-      const player = this.state.players.get(client.sessionId)
+      const id = localPlayerId(client.sessionId, messageSlot(message))
+      const player = this.state.players.get(id)
       if (!player) { return }
       player.escaped = true
-      console.log(client.sessionId, "escaped")
+      console.log(id, "escaped")
       this.endIfAllEscaped()
     },
   };
 
   onCreate(options: any) {
     // The lobby lists rooms by type ("my_room"); the title is what players see.
-    this.setMetadata({ title: `${sanitizePlayerName(options?.name) || "Unnamed"}'s room` })
+    this.setMetadata({ title: `${sanitizePlayerName(options?.name) || "Unnamed"}'s room`, players: 0 })
     this.startSimulationLoop()
   }
 
@@ -111,24 +136,56 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
     this.patchRate = 1000 / TICK_RATE
   }
 
+  /**
+   * A connection joins with `{ name, localPlayers }`: one player per local player (gamepad), named
+   * "<name>", "<name> 2", ... Rejected without a valid name or when the room has too few free seats.
+   */
   onJoin(client: Client, options: any) {
     const name = sanitizePlayerName(options?.name)
     if (!isValidPlayerName(name)) {
       throw new Error("A player name is required to join.")
     }
+    const count = sanitizeLocalPlayerCount(options?.localPlayers)
+    if (this.state.players.size + count > MAX_PLAYERS_PER_ROOM) {
+      throw new Error("Not enough free seats in this room.")
+    }
 
-    this.state.players.set(client.sessionId, new Player({ name }))
-    this.activeGame?.addPlayer(client.sessionId)
-    console.log(client.sessionId, "joined as", name)
+    for (let slot = 0; slot < count; slot++) {
+      const id = localPlayerId(client.sessionId, slot)
+      this.state.players.set(id, new Player({ name: localPlayerName(name, slot), owner: client.sessionId, slot }))
+      this.activeGame?.addPlayer(id)
+    }
+    console.log(client.sessionId, "joined as", name, count > 1 ? `(+${count - 1} local)` : "")
+    this.updateCapacity()
   }
 
   onLeave(client: Client, code: CloseCode) {
     console.log(client.sessionId, "left!", code)
-    this.state.players.delete(client.sessionId)
-    this.activeGame?.removePlayer(client.sessionId)
+    this.removeConnectionPlayers(client.sessionId)
+    this.updateCapacity()
     // The only player who wasn't ready (or hadn't escaped) may just have left
     this.startIfAllReady()
     this.endIfAllEscaped()
+  }
+
+  /** Remove every local player of a connection, from the state and the running game. */
+  protected removeConnectionPlayers(sessionId: string) {
+    for (const [id, player] of [...this.state.players.entries()]) {
+      if (player.owner !== sessionId) { continue }
+      this.state.players.delete(id)
+      this.activeGame?.removePlayer(id)
+    }
+  }
+
+  /**
+   * Seats are players, not connections: lock the room once it has `MAX_PLAYERS_PER_ROOM` players
+   * (unlock it again below that), and list the player count in the metadata for the Lobby.
+   */
+  protected updateCapacity() {
+    const players = this.state.players.size
+    if (this.metadata?.players !== players) { this.setMetadata({ ...this.metadata, players }) }
+    if (players >= MAX_PLAYERS_PER_ROOM) { this.lock() }
+    else if (this.locked) { this.unlock() }
   }
 
   /**
@@ -144,10 +201,11 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
    * remaining players so the simulation and the state agree again.
    */
   onRestoreRoom() {
-    for (const sessionId of [...this.state.players.keys()]) {
-      if (this.clients.getById(sessionId) || this.hasReservedSeat(sessionId)) { continue }
-      console.log(sessionId, "dropped on restore (no seat to reconnect into)")
-      this.state.players.delete(sessionId)
+    for (const [id, player] of [...this.state.players.entries()]) {
+      const owner = player.owner || id
+      if (this.clients.getById(owner) || this.hasReservedSeat(owner)) { continue }
+      console.log(id, "dropped on restore (no seat to reconnect into)")
+      this.state.players.delete(id)
     }
     if (this.state.phase === "playing") { this.startGame() }
   }
