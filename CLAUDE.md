@@ -27,6 +27,7 @@ src/client/core/player-name.ts   player name persisted in localStorage (load/sav
 src/client/core/local-players.ts   this tab's controller slots: pad per slot (reconcilePads, vacateSlot),
                         padOfSlot/slotOfPad, PAD_* button indices; see Local players in Notes
 src/client/core/gamepad-indicator.ts   top-left box on every scene: controller icon + connected pad count + the `PAD.Y` glyph
+src/client/core/fps-counter.ts   tiny FPS label in the very top left of every scene (10 CSS px whatever the scale, above everything)
 src/client/core/pad-glyphs.ts   `PAD.A/B/X/Y`, `DPAD.up/right/down/left`: positional glyphs of the `PadGlyphs` font
                         (`loadPadGlyphFont`, awaited in main.ts before the game starts); see Button glyphs in Conventions
 src/client/core/ui.ts   shared menu widgets: createButton / setButtonEnabled / setButtonLabel / pressButton /

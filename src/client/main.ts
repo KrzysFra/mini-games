@@ -1,4 +1,5 @@
 import { AUTO, Core, Game, Scale, Types } from 'phaser'
+import { attachFpsCounter } from '@core/fps-counter'
 import { attachGamepadIndicator } from '@core/gamepad-indicator'
 import { reconcilePads } from '@core/local-players'
 import { loadPadGlyphFont } from '@core/pad-glyphs'
@@ -30,6 +31,7 @@ const startGame = (config: Types.Core.GameConfig) => {
     input: { gamepad: true, keyboard: false, mouse: false, touch: false },
   })
   attachGamepadIndicator(currentGame)
+  attachFpsCounter(currentGame)
   installControllerButtonIndicator(currentGame)
   trackLocalPads(currentGame)
 }

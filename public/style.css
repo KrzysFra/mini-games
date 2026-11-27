@@ -25,3 +25,8 @@ body {
 .mini-game-running > .gamepad-indicator {
     display: none !important;
 }
+
+/* The FPS counter stays visible over everything (`core/fps-counter.ts`) */
+.controller-setup-open > .fps-counter {
+    visibility: visible !important;
+}
