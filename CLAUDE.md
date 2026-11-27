@@ -16,7 +16,7 @@ Browser-based multiplayer mini-games collection. Early development stage.
 - `npm run build` — builds `dist/client` and `dist/server`
 - `npm run loadtest` — `@colyseus/loadtest` with `loadtest/example.ts`
 - `npm run build:glyphs` — regenerates `public/fonts/pad-glyphs.otf` (committed) from `scripts/build-pad-glyphs.ts`
-- Dev-only routes: `/playground`, `/monitor` (disabled when `NODE_ENV=production`)
+- Dev-only routes: `/playground`, `/monitor`, `/dev/arena-maps` (disabled when `NODE_ENV=production`)
 
 ## Structure
 ```
@@ -36,6 +36,14 @@ src/client/core/ui.ts   shared menu widgets: createButton / setButtonEnabled / s
 src/client/core/menu-nav.ts   `MenuNav`: gamepad navigation for menu scenes (see Menu navigation in Notes)
 src/client/core/text-keyboard.ts   `TextKeyboard`: on-screen QWERTY keyboard overlay for typing with a gamepad
 src/client/core/sandbox.ts   `SANDBOX_GAME` from `VITE_SANDBOX` (dev only), see Sandbox mode in Notes
+src/client/core/devtool.ts   `DEV_TOOL` from `VITE_DEVTOOL` (dev only), see Dev tools in Notes
+src/client/devtools/   dev tools (never in builds): registry.ts (`VITE_DEVTOOL` id → lazy scene config),
+                       car-arena-race-editor/ (MapEditor.ts (the scene), EditorPanel.ts (HTML side panel),
+                       endDrag.ts (reshaping a piece by dragging one of its ends),
+                       roadDrag.ts (solving a `road` piece through its three drag points),
+                       selection.ts (moving / turning / snapping a group of pieces, joined ends),
+                       buildingDrag.ts (a building's corner resize and rotate handle),
+                       mapFiles.ts (fetches the dev server's map route))
 src/client/core/session.ts   the game room the player is in (`currentRoom`), outlives scenes; keeps its
                              reconnection token in sessionStorage so the Lobby resumes it after a reload
 src/client/sandbox/    experiments & prototypes (examples/, pill-move/) — not real games
@@ -48,23 +56,32 @@ src/client/games/      mini-game scenes: registry.ts (`MINI_GAMES` id → scene 
                        settings.ts (`MINI_GAMES` id → room settings editor; none = "No settings available"),
                        placeholder/PlaceholderGame.ts (one dot per player, any key → random color),
                        cars/ (client code every car game shares: carShape.ts (car sprite, `CAR_COLORS` by seat),
-                       ground.ts (dirt texture, road colors/lines), playerInput.ts (slot pads → `GameInput`),
-                       prediction.ts (per-seat pose fields, local/remote car inputs for `predict.sim`)),
+                       ground.ts (dirt texture, road colors/lines), roadDrawing.ts (`drawRoadPiece` / `drawRoadAsphalt` /
+                       `drawRoadMarkings`: a road piece's look), playerInput.ts (slot pads → `GameInput`),
+                       prediction.ts (per-seat pose fields, local/remote car inputs for `predict.sim`),
+                       motionBlur.ts (`CarMotionBlur`: faded copies of each car along its on-screen movement
+                       since the last frame; on/off and tuning in `MOTION_BLUR`)),
                        car-roquelike/ (see car-roquelike in Notes: CarRoquelikeGame.ts (the scene), RoadView.ts
                        (dirt + road pieces), DestructionView.ts (void + crumbling edge),
                        CpuDrivers.ts, SettingsEditor.ts (obstacle weights table)),
-                       car-arena-race/ (CarArenaRaceGame.ts, crossroads.ts (static ground))
+                       car-arena-race/ (CarArenaRaceGame.ts, ArenaGroundView.ts (dirt + a map's pieces),
+                       SettingsEditor.ts (map picker))
 src/server/games/      server side of mini-games that simulate: registry.ts (`MINI_GAMES` id → `ServerMiniGame`
                        factory), types.ts, cars/playerCars.ts (`takeCarInputs`: one input per connection →
                        each player's car; `freeSeat`), car-roquelike/CarRoquelikeSim.ts (authoritative matter
-                       world), car-arena-race/CarArenaRaceSim.ts
+                       world), car-arena-race/CarArenaRaceSim.ts; server/devtools/arenaMaps.ts (dev-only map file route)
 src/shared/games/      per-game shared code. cars/ = what every car game shares: constants.ts (car size, top
                        speed, physics step, handling tuning, `DIRT_SPEED_FACTOR`), controls.ts (input →
                        `CarControls`), handling.ts (axle-model tyre forces, `driveCar`), world.ts (`CarPhysics`:
-                       engine + player car bodies, `CarSnapshot`, `placeCar`, `stepCarPhysics(…, topSpeedAt)`).
+                       engine + player car bodies, `CarSnapshot`, `placeCar`, `stepCarPhysics(…, topSpeedAt)`),
+                       road-piece.ts (`RoadPieceShape`: straights and corners, `pointOnPieceShape`, `pieceEnds`,
+                       `locateOnPiece` / `isOnPiece` / `distanceToPiece`).
                        car-roquelike/ (constants, physics.ts (`CarWorld` = `CarPhysics` + road, obstacles,
                        rounds), map.ts, destruction.ts, road.ts, obstacles.ts (obstacle cars: kinds, spawn
-                       rolls, driving)), car-arena-race/ (arena.ts (crossroads, `stepArena`), spawn.ts)
+                       rolls, driving)), car-arena-race/ (arena.ts (`isOnRoad(map, …)`, `stepArena(map, …)`),
+                       map.ts (`ArenaMap`, `sanitizeArenaMap`, `snapPiece`), map-piece.ts (`MapPiece`: road
+                       pieces + `road` pieces), building.ts (`MapBuilding`, `setBuildingBodies`), maps/ (`<name>.json` + generated
+                       index.ts), maps.ts (`ARENA_MAPS`, `arenaMap`), settings.ts (`{ map }`), spawn.ts)
 src/server/rooms/MainLobbyRoom.ts   built-in LobbyRoom + player names (join option `name`, `setName` msg)
 src/server/rooms/GameSelectionRoom.ts   the game room (type `my_room`): selection → playing
 src/server/rooms/SandboxRoom.ts   dev-only `sandbox` room (extends GameSelectionRoom)
@@ -136,7 +153,7 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   the Lobby leaves `lobby` and starts `GameSelectionRoom`. `GameSelectionRoom` (server) rejects joins without a valid name
   and puts a display `title` ("<name>'s room") in its metadata — the listing's `name` is the room type.
 - **Local players** (couch multiplayer, up to `MAX_LOCAL_PLAYERS` = 4 per tab, XInput's limit): only gamepads,
-  the keyboard never controls a player. **No mouse or keyboard input at all**, except in the HTML text fields (the Lobby name input, `TextKeyboard`'s field): Phaser's keyboard / mouse / touch input is off (`main.ts`), `createButton` / `createHtmlButton` are gamepad only (`pressButton` / `pressHtmlButton`; HTML buttons have no pointer events). A tab has 4 **controller slots** (0-based in code, shown 1..4;
+  the keyboard never controls a player. **No mouse or keyboard input at all**, except in the HTML text fields (the Lobby name input, `TextKeyboard`'s field) and in dev tools (see Dev tools): Phaser's keyboard / mouse / touch input is off (`main.ts`), `createButton` / `createHtmlButton` are gamepad only (`pressButton` / `pressHtmlButton`; HTML buttons have no pointer events). A tab has 4 **controller slots** (0-based in code, shown 1..4;
   `core/local-players.ts`): a connected pad without a slot takes the lowest free slot when A is
   pressed on it (only A; that press does nothing else), a pad that disconnects frees its slot; nothing remembers
   devices (`reconcilePads`, every `POST_STEP`, after the scenes saw the pad slotless; `trackLocalPads` in
@@ -222,23 +239,21 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   (`attachAll('cars', lerp)` is only the fallback before our car exists). Steering is
   directional: input (`x`, `y`) is the world/screen direction to drive in (+y down; length = throttle,
   0 = brake), and `resolveCarControls` steers toward it (proportional to the angle off, full at
-  `CAR_STEER_FULL_ANGLE`), with an automatic handbrake beyond `CAR_AUTO_HANDBRAKE_ANGLE` (80°); there is
-  no reverse. `INPUT_BUTTONS.ACTION` forces the handbrake. Per controller slot (`readLocalInputs`): the D-pad of the pad in it
+  `CAR_STEER_FULL_ANGLE`); there is no reverse and no handbrake (buttons don't
+  drive). Per controller slot (`readLocalInputs`): the D-pad of the pad in it
   and left stick (round deadzone), summed and capped at length 1;
-  A = handbrake, Start/Back = escape (that player). All local cars are predicted with their slot of the
+  Start/Back = escape (that player). All local cars are predicted with their slot of the
   command; only the other connections' cars repeat `inX`/`inY`/`inButtons`.
   Cars without an input coast (wheels straight). Handling (`handling.ts`, `driveCar`, called by
   `stepCarWorld` before each matter update with the resolved controls and the top speed there): an axle
   ("bicycle") model driven by matter forces. `forwardSpeedChange` at the center (engine only below
-  `throttle × top speed`, drag above it, brake, handbrake bleed), plus `applyAxleGrip` at the front axle
+  `throttle × top speed`, drag above it, brake), plus `applyAxleGrip` at the front axle
   (wheels turned by steer × full lock) and the rear axle (`±CAR_AXLE_OFFSET`). Each cancels
   `CAR_TYRE_GAIN` of the axle's sideways speed (v + ω × r) via an impulse with the effective mass at that
-  point, capped at `CAR_AXLE_GRIP_MAX` (lowered while that axle slides, `CAR_SLIDE_*`; rear
-  `CAR_HANDBRAKE_REAR_GRIP_MAX` with handbrake), applied as `Body.applyForce` at the axle (matter adds
+  point, capped at `CAR_AXLE_GRIP_MAX` (lowered while that axle slides, `CAR_SLIDE_*`), applied as `Body.applyForce` at the axle (matter adds
   `F/m·dt²`), so matter turns the car from it; a hit that overpowers the grip makes the car slide and
   spin, with no extra state. Full lock is speed-sensitive: the wheel angle that turns at
-  `CAR_TURN_RATE` (`speed × tan(angle) / wheelbase`), at most `CAR_MAX_WHEEL_ANGLE`
-  (×`CAR_HANDBRAKE_TURN_BOOST` with handbrake). World: an endless random road (`road.ts`):
+  `CAR_TURN_RATE` (`speed × tan(angle) / wheelbase`), at most `CAR_MAX_WHEEL_ANGLE`. World: an endless random road (`road.ts`):
   `ROAD_WIDTH` 180 wide, straights 180..900 and corners of radius 180..900 turning 0..120°, from
   `state.roadSeed` (new per round). It starts at the origin with a fixed straight north (`START_STRAIGHT_LENGTH`, the running start plus 1080; the 2×4
   spawn grid is on it), then may go any direction. It is one fixed sequence per seed, generated on
@@ -323,13 +338,80 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   Physics tests: `car-roquelike-physics.test.ts` (controls, road, destruction, rounds) and
   `car-roquelike-handling.test.ts` (driving, grip, collisions).
 - **car-arena-race**: the same cars (`shared/games/cars`) on a fixed screen: camera centered on the
-  origin, no zoom, never moving; endless dirt with a crossroads there (two `ROAD_WIDTH` 180 roads,
-  east–west and north–south, endless; dirt halves top speed). Server-authoritative like car-roquelike
-  (`CarArenaRaceSim`, `state.cars`, client predicts with `predict.sim`). Cars start at rest on a circle
-  of `SPAWN_RADIUS` (4 car lengths) around the origin, at a random spot and heading each
+  origin, no zoom, never moving; endless dirt with the road pieces of a map (`ArenaMap`, `map.ts`: straights
+  and corners, `RoadPieceShape` like car-roquelike's, placed freely, `ROAD_WIDTH` 180, square ends; dirt halves
+  top speed; `isOnRoad(map, x, y)`) and a spawn point. Maps are `shared/games/car-arena-race/maps/<name>.json`
+  (made with the map editor dev tool, committed, so they deploy), listed by the generated `maps/index.ts`
+  (`MAP_FILES`), sanitized into `ARENA_MAPS` (`maps.ts`); default `crossroads` (two 4000 straights crossing at
+  the origin). The room's settings pick the map (`{ map }`, `settings.ts`, a name in `ARENA_MAPS`; the editor is
+  one button per map); the sim and the client read it at game start (`arenaMapFor`). Server-authoritative like
+  car-roquelike (`CarArenaRaceSim`, `state.cars`, client predicts with `predict.sim`). Cars start at rest on a
+  circle of `SPAWN_RADIUS` (4 car lengths) around the map's spawn point, at a random spot and heading each
   (`rollSpawnPoses`, server only, once per game: 8 evenly spaced slots shuffled over the seats, the
   circle turned randomly, each slot jittered by `SPOT_JITTER`, which keeps cars from overlapping).
-  No rounds or elimination yet: just driving; Start/Back = escape. Tests: `car-arena-race.test.ts`.
+  No rounds or elimination yet: just driving; Start/Back = escape. A map's pieces are `MapPiece`s
+  (`map-piece.ts`): a `RoadPieceShape`, or a `road` piece: two parts (corners, or a straight when dead straight;
+  radius up to `MAX_PART_RADIUS`) joined smoothly, stored as the start pose + `parts` relative to it (so moving /
+  turning one is just its pose) and lanes: `lanes` (start, kept up to the joint) and `endLanes`, an even number 2..10 each (`LANE_STEP` 2; default 2,
+  `roadLanes`), `LANE_WIDTH` (2 car widths, `cars/constants.ts`) per lane, the second part narrowing / widening evenly
+  about the centerline (`mapPieceWidthAt`; `isOnMapPiece` uses it; plain pieces stay `ROAD_WIDTH`; drawn with no lane
+  lines but lanes in alternating grays (`COLOR_ROAD` by the center, then `COLOR_ROAD_LANE_ALT`, `drawRoadAsphalt`) and a
+  solid double yellow center line, `lanes` in `drawRoadMarkings`); `mapPieceShapes` gives its two posed road pieces (memoized per object, pieces are
+  never changed in place), `mapPieceEnds` / `roadJoint` / `pointOnMapPiece` / `isOnMapPiece` work on any piece.
+  Buildings (`building.ts`): a map's optional `buildings` (missing = none), each `MapBuilding` = center, `width` /
+  `height` (`MIN_BUILDING_SIZE`..`MAX_BUILDING_SIZE`) and `angle`; static matter rectangles cars bounce off and can't
+  move, put in the car world by `setBuildingBodies` (server sim at game start, the client's prediction world once it
+  has the map, the editor's test car whenever they change); drawn by `ArenaGroundView` over the road: red with a black
+  outline. They don't change the road / dirt top speed.
+  Tests: `car-arena-race.test.ts`, `car-arena-race-map.test.ts` (piece geometry, `road` pieces, snapping,
+  sanitizing, the map route), `car-arena-race-building.test.ts` (buildings: sanitizing, collision, editor resize / rotate).
+- **Dev tools** (local only): put `VITE_DEVTOOL=<tool id>` in `.env.local` and restart `npm run dev`; `main.ts`
+  starts that tool (`devtools/registry.ts`, lazy) instead of the Lobby. Builds leave them out: `DEV_TOOL` and the
+  registry import sit behind `import.meta.env.DEV` (false in builds), and their server routes are only mounted
+  outside production. **Mouse and keyboard are on in dev tools** (the one exception to gamepads only), and they
+  get none of the gamepad helpers (no gamepad box or overlay, no controller setup screen; pads still take controller slots with A, `trackLocalPads`); Ctrl+←/→ doesn't
+  switch games then. A tool is a scene config like a game's (`dom: { createContainer: true }` for HTML panels);
+  register it in the registry. Tools:
+  - `car-arena-race-editor` (`devtools/car-arena-race-editor/`): edits car-arena-race maps on the game's fixed
+    view. Several pieces can be selected: click selects one, Ctrl+click adds / removes one, Ctrl+A all, Escape
+    none (a click without dragging on a piece of a larger selection: just it). Dragging a selected piece moves the
+    whole selection rigidly (`selection.ts`, `moveGroup`; the group's end closest to another piece's end within
+    `SNAP_DISTANCE` (30) snaps to it, `snapPiece`: turned so the ends point opposite ways, then moved onto it, the
+    rest of the group following). Drag a selected piece's end (its snapping point; unselected pieces' ends can't be
+    grabbed) to reshape it while the other end keeps its place; the selected pieces' ends joined to it
+    (`jointEnds`, within `JOINT_TOLERANCE`) are dragged too, each piece reshaped on its own (`endDrag.ts`,
+    `dragPieceEnd`, pure; tests: `map-editor-end-drag.test.ts`, `map-editor-selection.test.ts`). A straight swings
+    (turns and stretches from the fixed end); a corner, or a straight with Shift held, bends: keeps the fixed
+    end's direction and takes the circle touching it there through the point (radius, side, turn and, dragging
+    the start, heading), or becomes a straight when the point is (nearly) dead ahead (`STRAIGHT_SNAP` (3) to the
+    side, or a radius over `MAX_PIECE_SIZE`), so the drag changes the kind both ways. The dragged end snaps onto
+    unreshaped pieces' ends within `SNAP_DISTANCE`. A `road` piece (`roadDrag.ts`, pure; tests:
+    `map-editor-road-piece.test.ts`) has three drag points, its ends and its joint (small circle): the dragged one
+    goes to the pointer, the other two stay, and the piece is solved through all three; the open choice is a
+    direction: an end snapped to another piece (same place, opposite heading; `snappedEnds`, worked out at grab
+    time, nothing stored) keeps its place and direction, else the end not dragged keeps its direction (dragging the
+    joint: the start's). An end dropped on another piece's end takes its direction too; with the other end snapped
+    as well, the joint moves (`roadBiarc`: the biarc family, the joint nearest the old one / the pointer). A snap
+    that can't be solved (radius under `MIN_PIECE_SIZE`, no biarc) is refused: nothing snaps, the end follows the
+    pointer, the piece is outlined red. Dragging a whole `road` piece snaps it rigidly like any piece. Buildings (panel:
+    + Building, in the middle of the view): one at a time, never together with pieces (`selectedBuilding`); clicked
+    before pieces (they're on top); drag one to move it, a corner handle (squares) to resize it with the opposite corner
+    fixed, the round arrow button beyond its top edge to turn it (Shift: 15° steps) (`buildingDrag.ts`, pure); Q / E,
+    arrows, Delete, Ctrl+D work on it too, and the panel edits its x / y / width / height / angle. Drag the spawn ring;
+    Q / E rotate the selection about its middle 15° (Shift 1°), arrows nudge 1 (Shift 10), Delete removes,
+    Ctrl+D duplicates, H (or the ▶ / ◀ tab on its left edge) collapses the panel to that tab, remembered in localStorage. The panel adds `road` pieces only (straight, its points 100 apart; after the primary (last) selected
+    piece's end, or at the center; its lanes carried on from a `road` piece's end), edits a single selected piece's numbers
+    (a `road` piece's: its start pose and its two lane counts; reshaping keeps the lanes). Lanes (`lanes.ts`, pure; tests:
+    `map-editor-lanes.test.ts`): a selected `road` piece shows − / + buttons at each end (across the end's outward
+    direction, 0.6 × `LANE_BUTTON_DIAMETER` ahead of it and to each side; − left, + right looking out); a road end
+    joined to another road's end (same place, opposite way, `joinedRoadEnd`) takes its lanes whenever the piece is moved
+    or reshaped (`adoptLanes`, in `setPieces`), and a lane change (button or field) also changes the joined road's end (`setLanesAt`), and saves / loads / starts maps by name through
+    `/dev/arena-maps` (`server/devtools/arenaMaps.ts`: GET list, GET / PUT `:name`; PUT sanitizes, writes
+    `<name>.json` and regenerates `maps/index.ts`). Saving writes into `src/`, which may reload the page: the
+    open map's name is kept in sessionStorage and reopened.
+    A test car (Gamepad 1 = the pad in slot 0, always; D-pad / left stick like in the game, Start = back on the
+    spawn facing north; loading a map puts it there too) drives on the map as edited: its own `CarPhysics`, stepped with `stepArena` once per
+    `PHYSICS_STEP_MS` in the scene's `update`; never saved.
 - **Sandbox mode** (for developing a mini-game): put `VITE_SANDBOX=<MINI_GAMES id>` (or `true` for the
   default game) in `.env.local` (git-ignored) and restart `npm run dev`. Every client then skips the lobby:
   the Lobby scene `joinOrCreate`s the `sandbox` room (`filterBy(["game"])`, so all clients share one room)

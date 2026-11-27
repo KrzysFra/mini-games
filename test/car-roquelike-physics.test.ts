@@ -37,8 +37,8 @@ const step = (world: CarWorld, inputs: Map<string, CarInput>, ticks: number) => 
   }
 };
 
-/** Wanted direction (+y down), optionally with the handbrake held. */
-const toward = (dirX: number, dirY: number, handbrake = false): CarInput => ({ dirX, dirY, handbrake });
+/** Wanted direction (+y down). */
+const toward = (dirX: number, dirY: number): CarInput => ({ dirX, dirY });
 const deg = (degrees: number) => (degrees * Math.PI) / 180;
 const direction = (degrees: number, length = 1) => toward(Math.cos(deg(degrees)) * length, Math.sin(deg(degrees)) * length);
 
@@ -66,19 +66,10 @@ describe("car-roquelike physics", () => {
       assert.strictEqual(resolveCarControls(0, toward(3, 0)).throttle, 1, "capped at 1");
     });
 
-    it("pulls the handbrake beyond 80° off the wanted direction", () => {
-      assert.strictEqual(resolveCarControls(0, direction(75)).handbrake, false);
-      assert.strictEqual(resolveCarControls(0, direction(85)).handbrake, true);
-      assert.strictEqual(resolveCarControls(0, direction(-170)).handbrake, true);
-      // Measured from the heading, across the ±180° seam
-      assert.strictEqual(resolveCarControls(deg(170), direction(-170)).handbrake, false);
-    });
-
     it("brakes when the stick is centered", () => {
       const centered = resolveCarControls(0, toward(0, 0));
       assert.strictEqual(centered.brake, true);
       assert.strictEqual(centered.throttle, 0);
-      assert.strictEqual(centered.handbrake, false);
     });
   });
 
@@ -620,8 +611,9 @@ describe("car-roquelike physics", () => {
         // TODO: grazes went from ~5 to ~40 per run with the road rework (ROAD_AHEAD), red or not)
         assert.ok(closePairs < nearPairs * 0.03, `keep their distance: closer ${closePairs} of ${nearPairs} times`);
         assert.ok(hits <= 60, `hardly ever touch: ${hits} collisions`);
-        // (Swerving on the outside of a tight corner, or wide around a red one, one may run wide now and then)
-        assert.ok(offRoad < ticks * 0.015, `on the road: off ${offRoad} of ${ticks} car-ticks`);
+        // (Swerving on the outside of a tight corner, or wide around a red one, one may run wide now and then;
+        // without a handbrake, one knocked far off its heading also takes longer to swing back)
+        assert.ok(offRoad < ticks * 0.02, `on the road: off ${offRoad} of ${ticks} car-ticks`);
         // They only steer to keep their distance: always at their own speed (bar a bump now and then)
         let onPace = 0;
         for (const { ticks, speedSum, target } of seen.values()) {

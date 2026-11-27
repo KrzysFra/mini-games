@@ -9,6 +9,7 @@ import { localPlayerId } from "../src/shared/local-players.js";
 import { CAR_LENGTH, CAR_MAX_SPEED, CAR_WIDTH, DIRT_SPEED_FACTOR } from "../src/shared/games/cars/constants.js";
 import { isOnRoad, ROAD_WIDTH } from "../src/shared/games/car-arena-race/arena.js";
 import { rollSpawnPoses, SPAWN_RADIUS } from "../src/shared/games/car-arena-race/spawn.js";
+import { arenaMap, ARENA_MAPS, DEFAULT_ARENA_MAP } from "../src/shared/games/car-arena-race/maps.js";
 
 const GAME = "car-arena-race";
 
@@ -22,12 +23,20 @@ const seededRandom = (seed: number) => () => {
 
 describe("car-arena-race", () => {
   describe("arena", () => {
-    it("has a crossroads at the origin, dirt elsewhere", () => {
+    it("plays the crossroads map by default: a crossing at the origin, dirt elsewhere", () => {
+      const map = arenaMap(undefined);
+      assert.strictEqual(map.name, DEFAULT_ARENA_MAP);
+      assert.deepStrictEqual(map.spawn, { x: 0, y: 0 });
       const half = ROAD_WIDTH / 2;
-      assert.ok(isOnRoad(0, 0), "the crossing");
-      assert.ok(isOnRoad(2250, half - 1) && isOnRoad(-2250, 0), "the east–west road, endless");
-      assert.ok(isOnRoad(half - 1, 2250) && isOnRoad(0, -2250), "the north–south road, endless");
-      assert.ok(!isOnRoad(half + 1, half + 1) && !isOnRoad(-270, 180), "dirt between the arms");
+      assert.ok(isOnRoad(map, 0, 0), "the crossing");
+      assert.ok(isOnRoad(map, 1900, half - 1) && isOnRoad(map, -1900, 0), "the east–west road, past the screen");
+      assert.ok(isOnRoad(map, half - 1, 1900) && isOnRoad(map, 0, -1900), "the north–south road, past the screen");
+      assert.ok(!isOnRoad(map, half + 1, half + 1) && !isOnRoad(map, -270, 180), "dirt between the arms");
+    });
+
+    it("knows every map in maps/, and falls back to the default for unknown names", () => {
+      assert.ok(Object.hasOwn(ARENA_MAPS, DEFAULT_ARENA_MAP));
+      assert.strictEqual(arenaMap("no-such-map").name, DEFAULT_ARENA_MAP);
     });
   });
 
@@ -55,6 +64,13 @@ describe("car-arena-race", () => {
       const a = rollSpawnPoses(seededRandom(1));
       const b = rollSpawnPoses(seededRandom(2));
       assert.notDeepStrictEqual(a, b);
+    });
+
+    it("puts the circle around the map's spawn point", () => {
+      const center = { x: 300, y: -200 };
+      for (const pose of rollSpawnPoses(seededRandom(7), center)) {
+        assert.ok(Math.abs(Math.hypot(pose.x - center.x, pose.y - center.y) - SPAWN_RADIUS) < 1e-9);
+      }
     });
   });
 
@@ -113,6 +129,17 @@ describe("car-arena-race", () => {
       assert.ok(speed1 > target, `slot 1 drives (${speed1.toFixed(2)})`);
       assert.ok(Math.abs(car1.inX - input.data.x1) < 1e-3, "the applied input is replicated");
       assert.ok(Math.hypot(car2.x - start2.x, car2.y - start2.y) < 1, "slot 2 (no input) stays put");
+    });
+
+    it("lets the creator pick a known map in the settings, and ignores unknown ones", async () => {
+      const room = await colyseus.createRoom<GameSelectionRoomState>("my_room", {});
+      const client = await colyseus.connectTo(room, { name: "Tester" });
+      client.send("setGameSettings", { game: GAME, settings: { map: DEFAULT_ARENA_MAP } });
+      await room.waitForNextMessage();
+      assert.deepStrictEqual(JSON.parse(room.state.gameSettings.get(GAME)), { map: DEFAULT_ARENA_MAP });
+      client.send("setGameSettings", { game: GAME, settings: { map: "no-such-map" } });
+      await room.waitForNextMessage();
+      assert.deepStrictEqual(JSON.parse(room.state.gameSettings.get(GAME)), { map: DEFAULT_ARENA_MAP }, "unchanged");
     });
 
     it("clears the cars when the game ends", async () => {

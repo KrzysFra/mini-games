@@ -254,7 +254,7 @@ export function useRoadSeed(world: CarWorld, seed: number): void {
 }
 
 /** Reused by `stepCarWorld` (single-threaded, never kept). */
-const scratchControls: CarControls = { steer: 0, throttle: 0, brake: false, handbrake: false };
+const scratchControls: CarControls = { steer: 0, throttle: 0, brake: false };
 const scratchInput: CarInput = { ...NEUTRAL_INPUT };
 const scratchRemoved: string[] = [];
 const scratchBodies: Matter.Body[] = [];

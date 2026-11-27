@@ -1,4 +1,5 @@
 import { AUTO, Core, Game, Scale, Types } from 'phaser'
+import { DEV_TOOL } from '@core/devtool'
 import { attachFpsCounter } from '@core/fps-counter'
 import { attachGamepadIndicator } from '@core/gamepad-indicator'
 import { reconcilePads } from '@core/local-players'
@@ -8,6 +9,8 @@ import { configLobby } from './scenes/Lobby'
 
 let currentGameIndex = 0
 let currentGame: Game = undefined
+/** A dev tool runs instead of the games (`VITE_DEVTOOL`): no game switching then. */
+let devToolRunning = false
 
 const games = [
   configLobby
@@ -16,7 +19,12 @@ const games = [
 export const screenWidth = 1920
 export const screenHeight = 1080
 
-const startGame = (config: Types.Core.GameConfig) => {
+/**
+ * Start a game. A dev tool (`devTool`) gets mouse and keyboard input and none of the gamepad
+ * helpers (the gamepad box would cover it until a pad is connected), but pads still take
+ * controller slots (the map editor's test car drives with Gamepad 1).
+ */
+const startGame = (config: Types.Core.GameConfig, devTool = false) => {
   currentGame?.destroy(true)
 
   currentGame = new Game({
@@ -27,13 +35,27 @@ const startGame = (config: Types.Core.GameConfig) => {
     scale: { mode: Scale.FIT, autoCenter: Scale.CENTER_BOTH },
     type: AUTO,
     backgroundColor: '#30373a',
-    // Gamepads only: no mouse or keyboard input anywhere (the name text field is plain HTML and keeps both)
-    input: { gamepad: true, keyboard: false, mouse: false, touch: false },
+    // Gamepads only: no mouse or keyboard input anywhere (the name text field is plain HTML and keeps
+    // both), except in dev tools
+    input: { gamepad: true, keyboard: devTool, mouse: devTool, touch: false },
   })
-  attachGamepadIndicator(currentGame)
   attachFpsCounter(currentGame)
-  installControllerButtonIndicator(currentGame)
   trackLocalPads(currentGame)
+  if (devTool) return
+  attachGamepadIndicator(currentGame)
+  installControllerButtonIndicator(currentGame)
+}
+
+/**
+ * The dev tool `VITE_DEVTOOL` asks for (dev only: `import.meta.env.DEV` is false in builds, so this
+ * and the tools are left out of them), or undefined to start the game as usual.
+ */
+const devToolConfig = async (): Promise<Types.Core.GameConfig | undefined> => {
+  if (!import.meta.env.DEV || !DEV_TOOL) return undefined
+  const { devToolIds, loadDevTool } = await import('./devtools/registry')
+  const config = await loadDevTool(DEV_TOOL)
+  if (!config) console.error(`Unknown VITE_DEVTOOL "${DEV_TOOL}"; the tools are: ${devToolIds().join(', ')}`)
+  return config
 }
 
 /**
@@ -49,12 +71,15 @@ const trackLocalPads = (game: Game) => {
 
 document.addEventListener('DOMContentLoaded', async () => {
   await loadPadGlyphFont()
-  startGame(games[currentGameIndex])
+  const devTool = await devToolConfig()
+  devToolRunning = !!devTool
+  if (devTool) startGame(devTool, true)
+  else startGame(games[currentGameIndex])
 })
 
 document.addEventListener('keydown', e => {
   // Ctrl+←/→ is word navigation while typing in a text field
-  if (e.target instanceof HTMLInputElement) return
+  if (devToolRunning || e.target instanceof HTMLInputElement) return
 
   if (e.code == 'ArrowRight' && e.ctrlKey) {
     currentGameIndex++

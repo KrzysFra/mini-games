@@ -16,7 +16,7 @@ export const NAME_MAX_LENGTH = 12;
 
 /** Bits of the `buttons` field of a player's per-tick input. */
 export const INPUT_BUTTONS = {
-  /** car-roquelike: handbrake. */
+  /** Unused by the car games (no handbrake); kept on the wire for future actions. */
   ACTION: 1,
 } as const;
 export const INPUT_BUTTONS_MASK = 0b1;

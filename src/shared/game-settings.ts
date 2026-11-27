@@ -1,3 +1,4 @@
+import { sanitizeArenaSettings } from "./games/car-arena-race/settings.js";
 import { sanitizeCarSettings } from "./games/car-roquelike/settings.js";
 
 /**
@@ -7,6 +8,7 @@ import { sanitizeCarSettings } from "./games/car-roquelike/settings.js";
  */
 const SETTINGS_SANITIZERS: Record<string, (raw: unknown) => object | undefined> = {
   "car-roquelike": sanitizeCarSettings,
+  "car-arena-race": sanitizeArenaSettings,
 };
 
 export const hasGameSettings = (id: string): boolean => id in SETTINGS_SANITIZERS;

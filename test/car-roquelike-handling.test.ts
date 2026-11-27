@@ -17,8 +17,8 @@ const step = (world: CarWorld, inputs: Map<string, CarInput>, ticks: number) => 
   }
 };
 
-/** Wanted direction (+y down), optionally with the handbrake held. */
-const toward = (dirX: number, dirY: number, handbrake = false): CarInput => ({ dirX, dirY, handbrake });
+/** Wanted direction (+y down). */
+const toward = (dirX: number, dirY: number): CarInput => ({ dirX, dirY });
 const deg = (degrees: number) => (degrees * Math.PI) / 180;
 const direction = (degrees: number, length = 1) => toward(Math.cos(deg(degrees)) * length, Math.sin(deg(degrees)) * length);
 /** Sideways speed of a body, in its own frame. */
@@ -37,7 +37,6 @@ const openWorld = () => {
 describe("car-roquelike handling", () => {
   it("steers toward the wanted direction", () => {
     assert.ok(resolveCarControls(0, direction(40)).steer > resolveCarControls(0, direction(15)).steer);
-    assert.strictEqual(resolveCarControls(0, direction(85)).handbrake, true);
     assert.strictEqual(resolveCarControls(0, toward(0, 0)).brake, true);
   });
 
@@ -86,21 +85,10 @@ describe("car-roquelike handling", () => {
     assert.ok(Math.abs(car.position.x - stoppedAt) < 0.0045, "stays put, no reverse");
   });
 
-  it("slides sideways more with the handbrake held", () => {
-    // A sideways speed the tyres would catch (a fully sideways slide slides either way)
-    const slide = (handbrake: boolean) => {
-      const { world, car } = openWorld();
-      writeCar(car, { x: 720, y: 540, angle: Math.PI / 2, vx: 1.125, vy: 0, av: 0 });
-      step(world, new Map([["a", toward(0, 0, handbrake)]]), 5);
-      return car.position.x - 720;
-    };
-    assert.ok(slide(true) > slide(false) * 2, "the handbrake keeps much more sideways speed");
-  });
-
   it("holds a full-speed corner within its grip", () => {
     const { world, car } = openWorld();
     writeCar(car, { x: 720, y: 540, angle: 0, vx: CAR_MAX_SPEED, vy: 0, av: 0 });
-    // Stay 60° right of the heading: full steer, no handbrake
+    // Stay 60° right of the heading: full steer
     let most = 0;
     for (let tick = 0; tick < 60; tick++) {
       step(world, new Map([["a", direction((car.angle * 180) / Math.PI + 60)]]), 1);

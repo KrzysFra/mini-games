@@ -77,7 +77,7 @@ export function removeCarBody(physics: CarPhysics, id: string): void {
   physics.cars.delete(id);
 }
 
-const scratchControls: CarControls = { steer: 0, throttle: 0, brake: false, handbrake: false };
+const scratchControls: CarControls = { steer: 0, throttle: 0, brake: false };
 
 /**
  * Apply one physics step's driving forces to every player car (call right before

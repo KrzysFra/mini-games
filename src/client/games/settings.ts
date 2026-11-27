@@ -1,3 +1,4 @@
+import { createArenaSettingsEditor } from './car-arena-race/SettingsEditor'
 import { createCarSettingsEditor } from './car-roquelike/SettingsEditor'
 
 /**
@@ -48,6 +49,7 @@ export type SettingsEditorFactory = (send: (settings: object | null) => void, co
 
 const SETTINGS_EDITORS: Record<string, SettingsEditorFactory> = {
   'car-roquelike': createCarSettingsEditor,
+  'car-arena-race': createArenaSettingsEditor,
 }
 
 export const settingsEditor = (id: string): SettingsEditorFactory | undefined => SETTINGS_EDITORS[id]

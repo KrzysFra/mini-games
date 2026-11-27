@@ -257,7 +257,6 @@ function attackInput(self: CarBodyLike, target: CarBodyLike, speed: number, out:
   const length = Math.hypot(dx, dy) || 1;
   out.dirX = (dx / length) * speed;
   out.dirY = (dy / length) * speed;
-  out.handbrake = false;
   return out;
 }
 
@@ -279,7 +278,7 @@ function attackInput(self: CarBodyLike, target: CarBodyLike, speed: number, out:
 export function obstacleInput(
   road: Road, frontS: number, self: CarBodyLike, traits: ObstacleTraits, others: Iterable<CarBodyLike>,
   players: Iterable<CarBodyLike> = NO_CARS,
-  out: CarInput = { dirX: 0, dirY: 0, handbrake: false },
+  out: CarInput = { dirX: 0, dirY: 0 },
 ): CarInput {
   const { x, y } = self.position;
   const s = roadDistanceAt(road, x, y, frontS);
@@ -363,7 +362,6 @@ export function obstacleInput(
   const length = Math.hypot(dx, dy) || 1;
   out.dirX = (dx / length) * traits.speed;
   out.dirY = (dy / length) * traits.speed;
-  out.handbrake = false;
   return out;
 }
 

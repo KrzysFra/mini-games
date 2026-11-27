@@ -1,7 +1,6 @@
 import Matter from "matter-js";
 import {
-  CAR_ACCEL, CAR_BRAKE, CAR_COAST_KEEP, CAR_FULL_TURN_SPEED, CAR_HANDBRAKE_KEEP, CAR_HANDBRAKE_TURN_BOOST,
-  CAR_TURN_RATE,
+  CAR_ACCEL, CAR_BRAKE, CAR_COAST_KEEP, CAR_FULL_TURN_SPEED, CAR_TURN_RATE,
 } from "./constants.js";
 import { clamp, type CarControls } from "./controls.js";
 
@@ -11,7 +10,7 @@ const { Body } = Matter;
  * How a car handles: an axle ("bicycle") model driven by matter-js forces. Per physics step, an
  * engine/brake/drag force along the heading at the center (`forwardSpeedChange`), and a capped
  * sideways tyre force at the front axle (wheels turned by the steering) and the rear axle
- * (straight; nearly gripless with the handbrake). Forces off the center turn the body, so steering,
+ * (straight). Forces off the center turn the body, so steering,
  * settling and spinning out all come from the tyres; matter integrates them with the collisions.
  *
  * Accelerations are "velocity change per physics step" (see constants.ts).
@@ -26,7 +25,6 @@ const WHEELBASE = 2 * CAR_AXLE_OFFSET;
  * at its current speed (the steady turn rate is speed × tan(angle) / wheelbase; below
  * `CAR_FULL_TURN_SPEED` it stops growing), never more than `CAR_MAX_WHEEL_ANGLE`. So, like a
  * speed-sensitive steering rack, full lock is wide when slow and a few degrees at top speed.
- * The handbrake widens it by `CAR_HANDBRAKE_TURN_BOOST`.
  */
 export const CAR_MAX_WHEEL_ANGLE = (35 * Math.PI) / 180;
 
@@ -37,8 +35,6 @@ export const CAR_MAX_WHEEL_ANGLE = (35 * Math.PI) / 180;
  */
 export const CAR_TYRE_GAIN = 0.5;
 export const CAR_AXLE_GRIP_MAX = 0.27;
-/** Rear axle grip cap with the handbrake on (locked rear wheels slide: the tail swings out). */
-export const CAR_HANDBRAKE_REAR_GRIP_MAX = 0.036;
 
 /**
  * Sliding tyres hold less than gripping ones (kinetic < static friction): between these sideways
@@ -53,8 +49,7 @@ export const CAR_SLIDE_GRIP_SHARE = 0.35;
 /**
  * The change of forward speed one step of the controls asks for: brake to a stop (never into
  * reverse); with throttle, accelerate toward `throttle × maxSpeed` (shoved backwards, recover at
- * braking strength) or roll down to it when faster; coast without controls. The handbrake bleeds
- * speed on top.
+ * braking strength) or roll down to it when faster; coast without controls.
  */
 function forwardSpeedChange(forward: number, controls: CarControls | undefined, maxSpeed: number): number {
   let change: number;
@@ -68,7 +63,6 @@ function forwardSpeedChange(forward: number, controls: CarControls | undefined, 
       ? Math.min(target - forward, forward < 0 ? CAR_BRAKE : CAR_ACCEL)
       : -Math.min(forward - target, forward * (1 - CAR_COAST_KEEP));
   }
-  if (controls?.handbrake) change -= (forward + change) * (1 - CAR_HANDBRAKE_KEEP);
   return change;
 }
 
@@ -125,7 +119,6 @@ export function driveCar(body: Matter.Body, controls: CarControls | undefined, m
   const cos = Math.cos(body.angle);
   const sin = Math.sin(body.angle);
   const forward = body.velocity.x * cos + body.velocity.y * sin;
-  const handbrake = controls?.handbrake ?? false;
 
   const drive = forceForImpulse(forwardSpeedChange(forward, controls, maxSpeed) * body.mass, dtMs);
   scratchForce.x = drive * cos;
@@ -137,8 +130,7 @@ export function driveCar(body: Matter.Body, controls: CarControls | undefined, m
     CAR_MAX_WHEEL_ANGLE,
     Math.atan((CAR_TURN_RATE * WHEELBASE) / Math.max(Math.abs(forward), CAR_FULL_TURN_SPEED)),
   );
-  const wheel = (controls?.steer ?? 0) * lock * (handbrake ? CAR_HANDBRAKE_TURN_BOOST : 1);
-  const rearGrip = handbrake ? CAR_HANDBRAKE_REAR_GRIP_MAX : CAR_AXLE_GRIP_MAX;
+  const wheel = (controls?.steer ?? 0) * lock;
   applyAxleGrip(body, cos, sin, CAR_AXLE_OFFSET, body.angle + wheel, CAR_AXLE_GRIP_MAX, dtMs);
-  applyAxleGrip(body, cos, sin, -CAR_AXLE_OFFSET, body.angle, rearGrip, dtMs);
+  applyAxleGrip(body, cos, sin, -CAR_AXLE_OFFSET, body.angle, CAR_AXLE_GRIP_MAX, dtMs);
 }

@@ -1,6 +1,7 @@
 import {
   CAMERA_AHEAD_OF_FRONT, ROAD_WIDTH, RUNNING_START_DISTANCE, VIEW_HALF_HEIGHT, VIEW_HALF_WIDTH,
 } from "./constants.js";
+import { pointOnPieceShape, type RoadPieceShape } from "../cars/road-piece.js";
 
 /**
  * The randomly generated, endless road: a chain of straights and corners. It starts at the origin
@@ -117,12 +118,8 @@ const MAX_RING = 6;
 const CHECK_RINGS_X = Math.ceil(Math.max(CLEARANCE, VIEW_REACH_X) / CELL) + 1;
 const CHECK_RINGS_Y = Math.ceil(Math.max(CLEARANCE, VIEW_REACH_Y) / CELL) + 1;
 
-export type RoadPiece =
-  | { kind: "straight", x: number, y: number, heading: number, startS: number, length: number; }
-  | {
-    kind: "corner", x: number, y: number, heading: number, startS: number, length: number,
-    radius: number, /** Signed: + = right (clockwise), - = left. */ turn: number,
-  };
+/** A piece of the road (`../cars/road-piece.ts`) and where it starts along the road. */
+export type RoadPiece = RoadPieceShape & { startS: number };
 
 /** A point on the centerline: position, heading and distance along the road. */
 export interface RoadSample {
@@ -187,24 +184,10 @@ const cellOf = (sample: RoadSample) => cellKey(Math.floor(sample.x / CELL), Math
 /** The sample with an absolute index. */
 export const sampleAt = (road: Road, index: number): RoadSample => road.samples[index - road.sampleBase];
 
-/** Position and heading at distance `u` into a piece. */
+/** Position, heading and distance along the road at distance `u` into a piece. */
 export function pointOnPiece(piece: RoadPiece, u: number, out: RoadSample = { x: 0, y: 0, heading: 0, s: 0 }): RoadSample {
   out.s = piece.startS + u;
-  if (piece.kind === "straight") {
-    out.x = piece.x + Math.cos(piece.heading) * u;
-    out.y = piece.y + Math.sin(piece.heading) * u;
-    out.heading = piece.heading;
-    return out;
-  }
-  const side = Math.sign(piece.turn);
-  // The circle's center is `radius` to the turning side of the start
-  const cx = piece.x + Math.cos(piece.heading + side * Math.PI / 2) * piece.radius;
-  const cy = piece.y + Math.sin(piece.heading + side * Math.PI / 2) * piece.radius;
-  const heading = piece.heading + side * (u / piece.radius);
-  out.x = cx + Math.cos(heading - side * Math.PI / 2) * piece.radius;
-  out.y = cy + Math.sin(heading - side * Math.PI / 2) * piece.radius;
-  out.heading = heading;
-  return out;
+  return pointOnPieceShape(piece, u, out);
 }
 
 /** Samples along a piece, every `SAMPLE_STEP` along the whole road (the piece's start, not its end). */

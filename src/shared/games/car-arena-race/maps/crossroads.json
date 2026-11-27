@@ -1,0 +1,8 @@
+{
+  "name": "crossroads",
+  "spawn": { "x": 0, "y": 0 },
+  "pieces": [
+    { "kind": "straight", "x": -2000, "y": 0, "heading": 0, "length": 4000 },
+    { "kind": "straight", "x": 0, "y": -2000, "heading": 1.5707963267948966, "length": 4000 }
+  ]
+}

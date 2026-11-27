@@ -1,22 +1,25 @@
 import { Predict, type InputHandle, type SimReconciler } from '@colyseus/sdk'
 import { GameObjects, Geom, Input } from 'phaser'
 import { stepArena } from '@shared/games/car-arena-race/arena'
+import type { ArenaMap } from '@shared/games/car-arena-race/map'
+import { arenaMapFor } from '@shared/games/car-arena-race/settings'
+import { setBuildingBodies } from '@shared/games/car-arena-race/building'
 import type { CarInput } from '@shared/games/cars/controls'
 import {
   createCarPhysics, destroyCarPhysics, placeCar, removeCarBody, writeCar, type CarPhysics, type CarSnapshot,
 } from '@shared/games/cars/world'
 import type { LocalGameInput } from '@shared/local-players'
 import { PAD_BACK, PAD_START, slotOfPad } from '@core/local-players'
-import { PAD } from '@core/pad-glyphs'
 import { textStyle } from '@core/ui'
 import { MiniGameParent } from '../MiniGameScene'
 import { CAR_COLORS, createCarShape } from '../cars/carShape'
 import { COLOR_DIRT } from '../cars/ground'
+import { CarMotionBlur } from '../cars/motionBlur'
 import { readLocalInputs } from '../cars/playerInput'
 import {
   localPlayerIds, repeatRemoteCarInputs, SEAT_FIELDS, seatFields, setLocalCarInputs, type AppliedCarInput,
 } from '../cars/prediction'
-import { drawCrossroads } from './crossroads'
+import { ArenaGroundView } from './ArenaGroundView'
 
 /** The fields of the server's room state this scene reads. */
 interface CarView extends CarSnapshot, AppliedCarInput {
@@ -27,6 +30,8 @@ interface RoomStateView {
   phase: string
   players: Map<string, { name: string, owner: string, slot: number }>
   cars: Map<string, CarView>
+  /** Room settings per mini-game (JSON by id): ours picks the map. */
+  gameSettings: Map<string, string>
 }
 
 /** What the predictor interpolates and smooths: every car's pose, in a fixed slot per seat. */
@@ -37,8 +42,9 @@ const SNAP_DISTANCE = 225
 
 /**
  * car-arena-race: every player drives a car (the same cars as car-roquelike, `../cars`) on a
- * fixed screen: endless dirt with a crossroads in the middle (`arena.ts`). Cars start on a circle
- * around the crossing, each at a random spot, facing a random way (`spawn.ts`). For now they just drive.
+ * fixed screen: endless dirt with the road pieces of the map the room's settings pick (`arena.ts`,
+ * `map.ts`). Cars start on a circle around the map's spawn point, each at a random spot, facing a
+ * random way (`spawn.ts`). For now they just drive.
  *
  * The server runs the authoritative matter.js world (`CarArenaRaceSim`). Like car-roquelike, this
  * scene runs the same world to predict: our cars apply their inputs immediately, each server update
@@ -48,6 +54,9 @@ const SNAP_DISTANCE = 225
  */
 export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
   private carWorld: CarPhysics
+  /** The map played: the room's settings can only change during selection, so it holds for the game. */
+  private map: ArenaMap
+  private ground: ArenaGroundView
   private predict: Predict
   private sim: SimReconciler<LocalGameInput, WorldPose, CarPhysics> | undefined
   private gameInput: InputHandle<LocalGameInput>
@@ -59,6 +68,7 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
   /** Reused pose; a seat's slot keeps its last value while no car is in it. */
   private worldPose: WorldPose = Object.fromEntries(SEAT_FIELDS.flatMap(f => [[f.x, 0], [f.y, 0], [f.angle, 0]]))
   private cars = new Map<string, GameObjects.Container>()
+  private motionBlur: CarMotionBlur
   private statusText: GameObjects.Text
 
   constructor() {
@@ -67,17 +77,20 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
 
   protected createGame() {
     this.cars = new Map()
+    this.motionBlur = new CarMotionBlur(this)
     this.sim = undefined
     this.localIdBySlot = new Map()
     this.localIdSet = new Set()
     this.stepInputs = new Map()
     this.carWorld = createCarPhysics()
 
-    // Fixed for the whole game: the crossroads in the middle of the screen
+    // Fixed for the whole game: the origin in the middle of the screen. The map is drawn once the
+    // first state is there (`renderState`)
     const { width, height } = this.scale
     const camera = this.cameras.main
     camera.setBackgroundColor(COLOR_DIRT).centerOn(0, 0)
-    drawCrossroads(this, new Geom.Rectangle(-width / 2, -height / 2, width, height))
+    this.map = undefined
+    this.ground = new ArenaGroundView(this, new Geom.Rectangle(-width / 2, -height / 2, width, height))
     this.createHud()
 
     // Start (or Back) on the pad in a player's controller slot: that player escapes (no keyboard)
@@ -100,7 +113,7 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
     const { width, height } = this.scale
     this.statusText = this.add.text(width / 2, 40, '', textStyle(32, '#d9776c')).setOrigin(0.5).setScrollFactor(0)
     this.add.text(width / 2, height - 40,
-      `Point where to drive: left stick or D-pad (let go to brake)  ·  ${PAD.A} handbrake  ·  Start to stop`,
+      `Point where to drive: left stick or D-pad (let go to brake)  ·  Start to stop`,
       textStyle(26, '#e8e8e8')).setOrigin(0.5).setScrollFactor(0)
   }
 
@@ -112,7 +125,7 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
       // Exactly what the server does for one tick
       step: (ctx, physics, command) => {
         setLocalCarInputs(command, this.localIdBySlot, this.stepInputs)
-        stepArena(physics, this.stepInputs, ctx.subSteps, ctx.subDtMs)
+        stepArena(this.map, physics, this.stepInputs, ctx.subSteps, ctx.subDtMs)
       },
       // Server truth for every car, then the predictor replays our unconfirmed inputs on top
       adopt: physics => {
@@ -151,6 +164,12 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
   }
 
   protected renderState(state: RoomStateView) {
+    if (!this.map) {
+      this.map = arenaMapFor(state.gameSettings.get('car-arena-race'))
+      this.ground.draw(this.map.pieces, this.map.buildings)
+      // The server's static buildings, so prediction bumps into them too
+      setBuildingBodies(this.carWorld, this.map.buildings ?? [])
+    }
     this.localIdBySlot = localPlayerIds(state.players, this.room.sessionId)
     this.localIdSet = new Set(this.localIdBySlot.values())
 
@@ -185,6 +204,7 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
 
     const state = this.state
     if (state) this.positionCars(state, this.sim?.pose())
+    this.motionBlur.update(this.cars.values(), this.cameras.main)
   }
 
   /** Every car where our predicted world has it once predicting, else interpolated from the server. */
@@ -207,6 +227,8 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
   }
 
   protected disposeGame() {
+    this.motionBlur?.destroy()
+    this.motionBlur = undefined
     this.sim?.dispose()
     this.sim = undefined
     this.predict?.dispose()

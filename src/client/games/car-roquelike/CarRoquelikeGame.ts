@@ -16,12 +16,12 @@ import { cameraCenter } from '@shared/games/car-roquelike/camera'
 import type { LocalGameInput } from '@shared/local-players'
 import { PAD_BACK, PAD_START, slotOfPad } from '@core/local-players'
 import { SANDBOX_GAME, SANDBOX_ROOM } from '@core/sandbox'
-import { PAD } from '@core/pad-glyphs'
 import { textStyle } from '@core/ui'
 import { MiniGameParent } from '../MiniGameScene'
 import { CpuDrivers } from './CpuDrivers'
 import { DestructionView } from './DestructionView'
 import { CAR_COLORS, createCarShape } from '../cars/carShape'
+import { CarMotionBlur } from '../cars/motionBlur'
 import { COLOR_DIRT } from '../cars/ground'
 import { readLocalInputs } from '../cars/playerInput'
 import {
@@ -143,6 +143,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
 
   private cars = new Map<string, GameObjects.Container>()
   private obstacleSprites = new Map<string, GameObjects.Container>()
+  private motionBlur: CarMotionBlur
   private roadView: RoadView
   private destructionView: DestructionView
   /** The round tick drawn last frame (undefined before the first state): going back = a new round. */
@@ -176,6 +177,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
   protected createGame() {
     this.cars = new Map()
     this.obstacleSprites = new Map()
+    this.motionBlur = new CarMotionBlur(this)
     this.sim = undefined
     this.localIds = []
     this.localIdBySlot = new Map()
@@ -226,7 +228,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     const { width, height } = this.scale
     this.statusText = this.add.text(width / 2, 40, '', textStyle(32, '#d9776c')).setOrigin(0.5)
     const help = this.add.text(width / 2, height - 40,
-      `Point where to drive: left stick or WASD / arrows (let go to brake)  ·  ${PAD.A} / Space handbrake  ·  Start / Escape to stop`,
+      `Point where to drive: left stick or WASD / arrows (let go to brake)  ·  Start / Escape to stop`,
       textStyle(26, '#9fb3bb')).setOrigin(0.5)
     this.countdownText = this.add.text(width / 2, height / 2 - 160, '',
       { ...textStyle(160, '#ffffff'), stroke: '#000000', strokeThickness: 12 }).setOrigin(0.5)
@@ -458,6 +460,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
       this.positionObstacles(state, pose)
       this.positionCars(state, pose, roundTick < COUNTDOWN_TICKS && Math.floor(time / OWN_BLINK_MS) % 2 === 1)
       this.updateCamera(frontS)
+      this.motionBlur.update([...this.cars.values(), ...this.obstacleSprites.values()], this.cameras.main)
       this.updateWeightBar(frontS)
     }
     const view = this.cameras.main.worldView
@@ -570,6 +573,8 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
   }
 
   protected disposeGame() {
+    this.motionBlur?.destroy()
+    this.motionBlur = undefined
     this.sim?.dispose()
     this.sim = undefined
     this.predict?.dispose()
