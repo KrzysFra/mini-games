@@ -3,7 +3,7 @@ import { DEFAULT_DOT_COLOR, INPUT_BUTTONS_MASK, MAX_PLAYERS_PER_ROOM, TICK_RATE 
 import { hasGameSettings, sanitizeGameSettings } from "../../shared/game-settings.js"
 import { isMiniGameId } from "../../shared/games.js"
 import { PHYSICS_SUBSTEPS } from "../../shared/games/car-roquelike/constants.js"
-import { localPlayerId, localPlayerName, sanitizeLocalPlayerCount, sanitizeSlot } from "../../shared/local-players.js"
+import { localPlayerId, localPlayerName, sanitizeLocalSlots, sanitizeSlot } from "../../shared/local-players.js"
 import { isValidPlayerName, sanitizePlayerName } from "../../shared/player-name.js"
 import { serverMiniGame } from "../games/registry.js"
 import type { ServerMiniGame } from "../games/types.js"
@@ -42,6 +42,12 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
     idle: ({ latest }) => latest ?? true,
   });
 
+  /** The first joiner becomes `state.creator` (the sandbox has none). */
+  protected hasCreator = true;
+
+  /** Each connection's name as it joined (its players are named from it, `localPlayerName`). */
+  private connectionNames = new Map<string, string>()
+
   /** The running mini-game's simulation, if the selected game has one. */
   protected activeGame: ServerMiniGame | undefined;
 
@@ -60,12 +66,12 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
     },
 
     /**
-     * Pick the mini-game to play. Everyone's ready flag resets, since they agreed to
-     * the previous game, not this one.
+     * Pick the mini-game to play (the creator only). Everyone's ready flag resets, since they
+     * agreed to the previous game, not this one.
      */
     selectGame: (client: Client, id: unknown) => {
-      if (this.state.phase !== "selection") { return }
-      if (!this.state.players.has(client.sessionId) || !isMiniGameId(id)) { return }
+      if (this.state.phase !== "selection" || !this.isCreator(client)) { return }
+      if (!isMiniGameId(id)) { return }
       if (id === this.state.selectedMiniGame) { return }
 
       this.state.selectedMiniGame = id
@@ -75,12 +81,12 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
     },
 
     /**
-     * Change a mini-game's room settings: `{ game, settings }`, `settings: null` = back to its
-     * defaults. Sanitized here; invalid settings are ignored. Everyone's ready flag resets, since
-     * they agreed to the old settings.
+     * Change a mini-game's room settings (the creator only): `{ game, settings }`, `settings: null` =
+     * back to its defaults. Sanitized here; invalid settings are ignored. Everyone's ready flag
+     * resets, since they agreed to the old settings.
      */
     setGameSettings: (client: Client, message: unknown) => {
-      if (this.state.phase !== "selection" || !this.state.players.has(client.sessionId)) { return }
+      if (this.state.phase !== "selection" || !this.isCreator(client)) { return }
       const { game, settings } = (message ?? {}) as { game?: unknown, settings?: unknown }
       if (!isMiniGameId(game) || !hasGameSettings(game)) { return }
 
@@ -112,6 +118,24 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
      * A local player (`{ slot }`, default 0) wants to stop the running game. Once everyone has,
      * the room goes back to game selection.
      */
+    /**
+     * Another of the connection's controller slots joins (`{ slot }`; A on that pad in game
+     * selection): a new player, not ready. Ignored outside `"selection"`, for a slot already in, or
+     * with no free seat. The connection's players are renamed, as it may no longer be just one.
+     */
+    addLocalPlayer: (client: Client, message: unknown) => {
+      if (this.state.phase !== "selection") { return }
+      const slot = messageSlot(message)
+      const id = localPlayerId(client.sessionId, slot)
+      if (this.state.players.has(id) || this.state.players.size >= MAX_PLAYERS_PER_ROOM) { return }
+      const name = this.connectionName(client.sessionId)
+      if (!name) { return }
+      this.state.players.set(id, new Player({ name, owner: client.sessionId, slot }))
+      this.nameConnectionPlayers(client.sessionId)
+      console.log(client.sessionId, "added local player", slot + 1)
+      this.updateCapacity()
+    },
+
     escape: (client: Client, message: unknown) => {
       if (this.state.phase !== "playing") { return }
       const id = localPlayerId(client.sessionId, messageSlot(message))
@@ -137,30 +161,69 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
   }
 
   /**
-   * A connection joins with `{ name, localPlayers }`: one player per local player (gamepad), named
-   * "<name>", "<name> 2", ... Rejected without a valid name or when the room has too few free seats.
+   * A connection joins with `{ name, localPlayers }` (its controller slots, `sanitizeLocalSlots`):
+   * one player per slot, named "<name> <slot number>" (just "<name>" when it is one). Rejected without a valid name or when the
+   * room has too few free seats.
    */
   onJoin(client: Client, options: any) {
     const name = sanitizePlayerName(options?.name)
     if (!isValidPlayerName(name)) {
       throw new Error("A player name is required to join.")
     }
-    const count = sanitizeLocalPlayerCount(options?.localPlayers)
+    const slots = sanitizeLocalSlots(options?.localPlayers)
+    const count = slots.length
     if (this.state.players.size + count > MAX_PLAYERS_PER_ROOM) {
       throw new Error("Not enough free seats in this room.")
     }
 
-    for (let slot = 0; slot < count; slot++) {
+    if (this.hasCreator && !this.state.creator) { this.state.creator = client.sessionId }
+    for (const slot of slots) {
       const id = localPlayerId(client.sessionId, slot)
-      this.state.players.set(id, new Player({ name: localPlayerName(name, slot), owner: client.sessionId, slot }))
+      this.state.players.set(id, new Player({ name: localPlayerName(name, slot, count), owner: client.sessionId, slot }))
       this.activeGame?.addPlayer(id)
     }
+    this.connectionNames.set(client.sessionId, name)
     console.log(client.sessionId, "joined as", name, count > 1 ? `(+${count - 1} local)` : "")
     this.updateCapacity()
   }
 
+  /**
+   * A connection's name as it joined. After a dev hot reload (`onRestoreRoom`) only the players
+   * are left: a lone player's name is it, numbered ones have the slot number cut off.
+   */
+  protected connectionName(sessionId: string): string | undefined {
+    const known = this.connectionNames.get(sessionId)
+    if (known) { return known }
+    const players = [...this.state.players.values()].filter(p => p.owner === sessionId)
+    if (players.length === 0) { return undefined }
+    return players.length === 1 ? players[0].name : players[0].name.replace(/ \d$/, "")
+  }
+
+  /** Name every player of a connection by its slot and how many it has (`localPlayerName`). */
+  protected nameConnectionPlayers(sessionId: string) {
+    const name = this.connectionName(sessionId)
+    const players = [...this.state.players.values()].filter(p => p.owner === sessionId)
+    for (const player of players) {
+      player.name = localPlayerName(name, player.slot, players.length)
+    }
+  }
+
+  /** Whether a connection is the room's creator (and still in it). */
+  protected isCreator(client: Client) {
+    return this.state.creator !== "" && client.sessionId === this.state.creator
+  }
+
+  /**
+   * A connection left for good (on purpose, or its reconnection window ran out). When it's the
+   * creator, the room closes: everyone is disconnected and it's disposed.
+   */
   onLeave(client: Client, code: CloseCode) {
     console.log(client.sessionId, "left!", code)
+    if (this.isCreator(client)) {
+      console.log("room", this.roomId, "closed: its creator left")
+      this.disconnect().catch(() => { })
+      return
+    }
     this.removeConnectionPlayers(client.sessionId)
     this.updateCapacity()
     // The only player who wasn't ready (or hadn't escaped) may just have left
@@ -170,6 +233,7 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
 
   /** Remove every local player of a connection, from the state and the running game. */
   protected removeConnectionPlayers(sessionId: string) {
+    this.connectionNames.delete(sessionId)
     for (const [id, player] of [...this.state.players.entries()]) {
       if (player.owner !== sessionId) { continue }
       this.state.players.delete(id)

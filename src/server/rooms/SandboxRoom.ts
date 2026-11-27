@@ -1,7 +1,7 @@
 import { Client, CloseCode } from "colyseus";
 import { MAX_PLAYERS_PER_ROOM, SANDBOX_CPU_PLAYERS } from "../../shared/constants.js";
 import { isMiniGameId } from "../../shared/games.js";
-import { sanitizeLocalPlayerCount } from "../../shared/local-players.js";
+import { sanitizeLocalSlots } from "../../shared/local-players.js";
 import { isValidPlayerName, sanitizePlayerName } from "../../shared/player-name.js";
 import { GameSelectionRoom } from "./GameSelectionRoom.js";
 
@@ -17,6 +17,8 @@ export class SandboxRoom extends GameSelectionRoom {
   // Unlimited, so `joinOrCreate` always finds this room rather than opening a second one once it
   // is full; the player cap is enforced in onJoin instead.
   maxClients = Infinity;
+  /** Shared by everyone who works on the game: no creator, nobody's leave closes it. */
+  protected hasCreator = false;
 
   onCreate(options: any) {
     if (!isMiniGameId(options?.game)) {
@@ -29,7 +31,7 @@ export class SandboxRoom extends GameSelectionRoom {
 
   onJoin(client: Client, options: any) {
     // Dropped players waiting to reconnect are still in `players`, so a reload keeps its seat
-    const count = options?.cpu === true ? 1 : sanitizeLocalPlayerCount(options?.localPlayers);
+    const count = options?.cpu === true ? 1 : sanitizeLocalSlots(options?.localPlayers).length;
     if (this.state.players.size + count > MAX_PLAYERS_PER_ROOM) {
       throw new Error("Sandbox is full.");
     }
@@ -57,7 +59,7 @@ export class SandboxRoom extends GameSelectionRoom {
 
     let n = 1;
     while (names.has(`CPU ${n}`)) { n++; }
-    super.onJoin(client, { name: `CPU ${n}`, localPlayers: 1 });
+    super.onJoin(client, { name: `CPU ${n}`, localPlayers: [0] });
     this.state.players.get(client.sessionId).cpu = true;
   }
 

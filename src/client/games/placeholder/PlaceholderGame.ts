@@ -35,10 +35,10 @@ const SLOTS_CENTER_Y = 580
 const COLOR_OWN_SLOT = 0xe0c068
 
 /**
- * Placeholder mini-game (no physics): one dot per player, red at first. Pressing any key gives
- * your dot a random color (picked by the server), and everyone sees it. Escape marks
- * you as done ("ESC" in your dot); once everyone has, the room returns to game selection.
- * Local players do the same with their gamepad: any button = color, Start / Back = escape.
+ * Placeholder mini-game (no physics): one dot per player, red at first. Any button on the pad in a
+ * player's controller slot gives their dot a random color (picked by the server), and everyone
+ * sees it. Start / Back marks them as done ("ESC" in the dot); once everyone has, the room returns
+ * to game selection.
  */
 export class PlaceholderGame extends MiniGameParent<RoomStateView> {
   slots: Slot[] = []
@@ -53,16 +53,13 @@ export class PlaceholderGame extends MiniGameParent<RoomStateView> {
 
     const centerX = this.scale.width / 2
     this.add.text(centerX, 90, 'Placeholder Game', titleStyle).setOrigin(0.5)
-    this.add.text(centerX, 180, 'Press any key to change your color, Escape to stop', textStyle(32, '#9fb3bb'))
+    this.add.text(centerX, 180, 'Press any button to change your color, Start / Back to stop', textStyle(32, '#9fb3bb'))
       .setOrigin(0.5)
     this.statusText = this.add.text(centerX, 240, '', textStyle(26, '#d9776c')).setOrigin(0.5)
 
     this.createSlots(centerX)
 
-    this.input.keyboard.on('keydown', (e: KeyboardEvent) => {
-      if (e.repeat || this.dropped) return
-      this.room.send(e.code === 'Escape' ? 'escape' : 'changeColor', { slot: 0 })
-    })
+    // Only the pads in our players' controller slots count (no keyboard)
     this.input.gamepad?.on('down', (pad: Input.Gamepad.Gamepad, button: Input.Gamepad.Button) => {
       const slot = slotOfPad(this.input.gamepad, pad)
       if (slot < 0 || this.dropped) return

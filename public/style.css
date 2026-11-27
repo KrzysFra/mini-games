@@ -13,3 +13,8 @@ body {
     justify-content: center;
     align-items: center;
 }
+
+/* Controller setup screen open: hide all the HTML over the game (inputs, panels, the gamepad box) */
+.controller-setup-open > * {
+    visibility: hidden !important;
+}

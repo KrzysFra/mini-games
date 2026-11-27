@@ -62,8 +62,8 @@ export abstract class MiniGameParent<TState extends MiniGameParentInteface = Min
     const onStateChange = () => this.onRoomState()
     const onDrop = () => this.setDropped(true)
     const onReconnect = () => this.setDropped(false)
-    // Kicked, room disposed, or the seat expired while dropped
-    const onLeave = () => this.scene.start('Lobby')
+    // Kicked, room closed (its creator left), or the seat expired while dropped
+    const onLeave = () => this.scene.start('Lobby', { notice: 'The room was closed' })
     const room = this.room
     room.onStateChange(onStateChange)
     room.onDrop(onDrop)

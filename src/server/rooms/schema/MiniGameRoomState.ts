@@ -102,6 +102,11 @@ export const GameSelectionRoomState = schema({
   selectedMiniGame: t.string().default(DEFAULT_MINI_GAME),
   players: t.map(Player),
   /**
+   * The connection (sessionId) that created the room (its first joiner; "" in the sandbox). Only it
+   * picks the game and changes settings, and the room closes when it leaves.
+   */
+  creator: t.string().default(""),
+  /**
    * Room settings per mini-game (`MINI_GAMES` id → JSON, sanitized by `shared/game-settings.ts`);
    * a game without an entry uses its defaults. Changed with `setGameSettings` during selection.
    */

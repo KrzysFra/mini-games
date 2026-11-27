@@ -1,4 +1,4 @@
-import { createHtmlButton } from '@core/ui'
+import { FONT_FAMILY, createHtmlButton } from '@core/ui'
 import { settingsEditor, type SettingsEditor } from '../games/settings'
 
 const PANEL_WIDTH = 1500
@@ -40,13 +40,13 @@ export class SettingsPanel {
       width: `${PANEL_WIDTH}px`, maxHeight: `${PANEL_MAX_HEIGHT}px`, boxSizing: 'border-box',
       display: 'flex', flexDirection: 'column',
       padding: '30px 40px', background: '#3d464a', border: '3px solid #000000',
-      font: '24px Arial', color: '#ffffff',
+      font: `24px ${FONT_FAMILY}`, color: '#ffffff',
     })
 
     const header = document.createElement('div')
     Object.assign(header.style, { display: 'flex', alignItems: 'center', marginBottom: '20px' })
     this.title = document.createElement('div')
-    Object.assign(this.title.style, { flex: '1', font: '44px Arial' })
+    Object.assign(this.title.style, { flex: '1', font: `44px ${FONT_FAMILY}` })
     const close = createHtmlButton('✕', () => this.onClose())
     close.title = 'Close'
     header.append(this.title, close)
@@ -72,7 +72,7 @@ export class SettingsPanel {
       } else {
         const none = document.createElement('div')
         none.textContent = 'No settings available'
-        Object.assign(none.style, { padding: '40px 0', textAlign: 'center', font: '32px Arial', color: '#9fb3bb' })
+        Object.assign(none.style, { padding: '40px 0', textAlign: 'center', font: `32px ${FONT_FAMILY}`, color: '#9fb3bb' })
         this.content.appendChild(none)
       }
     }

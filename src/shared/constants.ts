@@ -11,7 +11,7 @@ export const PLAYER_HALF = 12;
 export const PLAYER_SPEED = 260;
 
 /** Player names: shorter names can't create or join rooms; longer ones are cut. */
-export const NAME_MIN_LENGTH = 4;
+export const NAME_MIN_LENGTH = 1;
 export const NAME_MAX_LENGTH = 20;
 
 /** Bits of the `buttons` field of a player's per-tick input. */

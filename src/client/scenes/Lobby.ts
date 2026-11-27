@@ -1,16 +1,15 @@
 import { Cameras, GameObjects, Input, Math as PMath, Scene, Time } from 'phaser'
 import type { Room } from '@colyseus/sdk'
 import { MAX_PLAYERS_PER_ROOM, NAME_MAX_LENGTH } from '@shared/constants'
-import { localPlayerName, MAX_LOCAL_PLAYERS } from '@shared/local-players'
 import { isValidPlayerName, sanitizePlayerName } from '@shared/player-name'
 import { client } from '@core/network'
 import { loadPlayerName, savePlayerName } from '@core/player-name'
-import {
-  claimPad, gamepadProblem, localPlayerCount, padIndexOfSlot, padOfSlot, PAD_A, PAD_B, PAD_BACK, releasePad, shortPadName,
-} from '@core/local-players'
+import { firstFilledSlot, slotOfPad } from '@core/local-players'
 import { hasResumableSession, leaveCurrentRoom, resumeSession, setCurrentRoom } from '@core/session'
 import { SANDBOX_GAME, SANDBOX_ROOM } from '@core/sandbox'
-import { createButton, setButtonEnabled, textStyle, titleStyle } from '@core/ui'
+import { MenuNav, type NavItem } from '@core/menu-nav'
+import { COLOR_FOCUS, FONT_FAMILY, FOCUS_STROKE, createButton, pressButton, setButtonEnabled, setButtonFocused, textStyle, titleStyle } from '@core/ui'
+import { TextKeyboard } from '@core/text-keyboard'
 import { loadMiniGameScene } from '../games/registry'
 import { GameSelectionRoom } from './GameSelectionRoom'
 
@@ -48,7 +47,7 @@ const NAME_SYNC_DELAY = 300
 type ConnectionStatus = 'resuming' | 'connecting' | 'connected' | 'reconnecting' | 'failed'
 
 const PANEL_WIDTH = 1400
-const LIST_TOP = 420
+const LIST_TOP = 300
 const LIST_BOTTOM_MARGIN = 60
 const ROW_HEIGHT = 70
 const COL_NAME = 40
@@ -57,11 +56,7 @@ const COL_ID = 960
 const SCROLL_SPEED = 0.6
 const SCROLLBAR_WIDTH = 12
 const HEADER_Y = 190
-/** The local players strip: one box per slot, between the header and the room list. */
-const LOCAL_Y = 290
-const LOCAL_HEIGHT = 64
-const LOCAL_GAP = 20
-const LOCAL_HINT_Y = 345
+const NAME_INPUT_WIDTH = 420
 
 /**
  * The list lives far off to the side of the world and is shown only through `listCam`,
@@ -74,15 +69,6 @@ const COLOR_ROW_A = 0x3d464a
 const COLOR_ROW_B = 0x353d40
 const COLOR_SCROLL_TRACK = 0x262b2d
 const COLOR_SCROLL_THUMB = 0x7d8f96
-const COLOR_LOCAL_EMPTY = 0x262b2d
-const COLOR_LOCAL_TAKEN = 0x3d464a
-const COLOR_OWN_SLOT = 0xe0c068
-
-/** One box of the local players strip. */
-interface LocalSlotView {
-  bg: GameObjects.Rectangle
-  label: GameObjects.Text
-}
 
 export class Lobby extends Scene {
   rooms = new Map<string, RoomListing>()
@@ -95,12 +81,14 @@ export class Lobby extends Scene {
   createRoomButton: GameObjects.Container
   nameInput: HTMLInputElement
   nameBlink: Animation
+  /** The on-screen keyboard for the name, while open (A on the name input). */
+  nameKeyboard: TextKeyboard | undefined
   playerName = ''
   errorText: GameObjects.Text
-  localSlots: LocalSlotView[] = []
-  localHint: GameObjects.Text
-  /** What the local players strip last showed (redrawn only when it changes). */
-  localKey = ''
+  /** Gamepad navigation: Create room, Retry, and each room's Join button. */
+  nav: MenuNav
+  /** The pad whose A is pressing a button right now (see `enterSlot`). */
+  private activatingPad: Input.Gamepad.Gamepad | undefined
 
   /** Connection to the server's `lobby` room: the room list, and our name on the server. */
   lobbyRoom: Room | undefined
@@ -125,7 +113,8 @@ export class Lobby extends Scene {
     super('Lobby')
   }
 
-  create() {
+  /** `notice`: shown in the error line on arrival (e.g. the room we were in was closed). */
+  create(data?: { notice?: string }) {
     const { width, height } = this.scale
     const panelLeft = (width - PANEL_WIDTH) / 2
     this.listHeight = height - LIST_TOP - LIST_BOTTOM_MARGIN
@@ -137,6 +126,7 @@ export class Lobby extends Scene {
     this.disposed = false
     this.lobbyRoom = undefined
     this.nameBlink = undefined
+    this.nameKeyboard = undefined
     this.playerName = sanitizePlayerName(loadPlayerName())
 
     this.add.text(width / 2, 90, 'Lobby', titleStyle).setOrigin(0.5)
@@ -145,11 +135,12 @@ export class Lobby extends Scene {
       () => this.onCreateRoom(), this.canEnterRoom)
     this.add.existing(this.createRoomButton)
 
-    this.errorText = this.add.text(width / 2, height - LIST_BOTTOM_MARGIN / 2, '', textStyle(26, '#d9776c'))
+    this.errorText = this.add.text(width / 2, height - LIST_BOTTOM_MARGIN / 2, data?.notice ?? '', textStyle(26, '#d9776c'))
       .setOrigin(0.5)
 
     this.createNameInput(panelLeft, HEADER_Y)
-    this.createLocalPlayers(panelLeft)
+    // Only Gamepad 1 (controller slot 0) operates the Lobby
+    this.nav = new MenuNav(this, pad => slotOfPad(this.input.gamepad, pad) === 0)
 
     // Column headers
     const headerY = LIST_TOP - 40
@@ -187,68 +178,6 @@ export class Lobby extends Scene {
     this.events.once('destroy', () => this.dispose())
 
     this.start()
-  }
-
-  /**
-   * The local players strip: up to `MAX_LOCAL_PLAYERS` people on this tab, each with a gamepad
-   * (the first also has the keyboard). A on a pad claims a slot, B / Back gives it back; rooms are
-   * then created / joined with that many players.
-   */
-  private createLocalPlayers(panelLeft: number) {
-    const width = (PANEL_WIDTH - (MAX_LOCAL_PLAYERS - 1) * LOCAL_GAP) / MAX_LOCAL_PLAYERS
-    this.localSlots = []
-    this.localKey = ''
-    for (let slot = 0; slot < MAX_LOCAL_PLAYERS; slot++) {
-      const x = panelLeft + slot * (width + LOCAL_GAP)
-      this.localSlots.push({
-        bg: this.add.rectangle(x, LOCAL_Y, width, LOCAL_HEIGHT, COLOR_LOCAL_EMPTY).setOrigin(0, 0.5),
-        label: this.add.text(x + 20, LOCAL_Y, '', textStyle(24)).setOrigin(0, 0.5),
-      })
-    }
-    this.localHint = this.add.text(panelLeft, LOCAL_HINT_Y, '', textStyle(20, '#9fb3bb')).setOrigin(0, 0.5)
-
-    this.input.gamepad?.on('down', (pad: Input.Gamepad.Gamepad, button: Input.Gamepad.Button) => {
-      const before = localPlayerCount()
-      if (button.index === PAD_A) claimPad(pad.index)
-      else if (button.index === PAD_B || button.index === PAD_BACK) releasePad(pad.index)
-      else return
-      this.updateLocalPlayers()
-      // Join buttons depend on how many seats we need
-      if (localPlayerCount() !== before) this.renderList()
-    })
-    this.updateLocalPlayers()
-  }
-
-  /** Redraw the local players strip if anything in it changed (names, pads coming and going). */
-  private updateLocalPlayers() {
-    const gamepad = this.input.gamepad
-    const problem = gamepadProblem(gamepad)
-    const count = localPlayerCount()
-    const texts = this.localSlots.map((_, slot) => {
-      if (slot >= count) return slot === count && !problem ? 'Press A on a gamepad to join' : ''
-      const pad = padOfSlot(gamepad, slot)
-      const padName = pad ? shortPadName(pad)
-        // Browsers only reveal a pad after one of its buttons is pressed with the page focused
-        : padIndexOfSlot(slot) !== undefined ? 'gamepad? press a button' : ''
-      const who = localPlayerName(this.playerName || 'Player', slot)
-      return slot === 0 ? `${who} · keyboard${padName ? ` + ${padName}` : ''}` : `${who} · ${padName}`
-    })
-    const hint = problem ?? 'Gamepads: A to join as a local player, B / Back to leave'
-    const key = texts.join('|') + hint
-    if (key === this.localKey) return
-    this.localKey = key
-
-    this.localSlots.forEach((view, slot) => {
-      const taken = slot < count
-      view.bg.setFillStyle(taken ? COLOR_LOCAL_TAKEN : COLOR_LOCAL_EMPTY)
-        .setStrokeStyle(3, taken ? COLOR_OWN_SLOT : 0x000000)
-      view.label.setText(texts[slot]).setColor(taken ? '#ffffff' : '#6c777b')
-    })
-    this.localHint.setText(hint)
-  }
-
-  update() {
-    this.updateLocalPlayers()
   }
 
   /** Resume the game room from before a page reload if possible, otherwise join the lobby. */
@@ -314,7 +243,7 @@ export class Lobby extends Scene {
     let room: Room
     let key: string
     try {
-      room = await client.joinOrCreate(SANDBOX_ROOM, { game, name: this.playerName, localPlayers: localPlayerCount() })
+      room = await client.joinOrCreate(SANDBOX_ROOM, { game, name: this.playerName, localPlayers: [firstFilledSlot()] })
       if (this.disposed) {
         room.leave().catch(() => {})
         return
@@ -393,26 +322,18 @@ export class Lobby extends Scene {
       left: `${x}px`,
       top: `${centerY - height / 2}px`,
       pointerEvents: 'auto', // the DOM container itself ignores pointer events
-      width: '420px',
+      width: `${NAME_INPUT_WIDTH}px`,
       height: `${height}px`,
       boxSizing: 'border-box',
       padding: '0 20px',
-      font: '30px Arial',
+      font: `30px ${FONT_FAMILY}`,
       color: '#ffffff',
       background: '#262b2d',
       border: '3px solid #000000',
       outline: 'none',
     })
 
-    input.addEventListener('input', () => {
-      // maxLength stops typing past the limit; slice is a safety net for pasted text
-      if (input.value.length > NAME_MAX_LENGTH) input.value = input.value.slice(0, NAME_MAX_LENGTH)
-      const wasValid = this.nameValid
-      this.playerName = sanitizePlayerName(input.value)
-      savePlayerName(this.playerName)
-      if (this.nameValid !== wasValid) this.onNameValidChanged()
-      this.scheduleNameSync()
-    })
+    input.addEventListener('input', () => this.onNameInput(input.value))
     input.addEventListener('keydown', e => {
       if (e.key === 'Enter') input.blur()
     })
@@ -425,6 +346,36 @@ export class Lobby extends Scene {
 
     // Phaser prevents default on canvas pointerdown, which would keep the input focused
     this.input.on('pointerdown', () => input.blur())
+  }
+
+  /** The name was edited (in the input, or on the on-screen keyboard). */
+  private onNameInput(raw: string) {
+    // maxLength stops typing past the limit; slice is a safety net for pasted text
+    const value = raw.slice(0, NAME_MAX_LENGTH)
+    if (this.nameInput.value !== value) this.nameInput.value = value
+    const wasValid = this.nameValid
+    this.playerName = sanitizePlayerName(value)
+    savePlayerName(this.playerName)
+    if (this.nameValid !== wasValid) this.onNameValidChanged()
+    this.scheduleNameSync()
+  }
+
+  /** A on the name input: type it on the on-screen keyboard (the Lobby's own nav pauses meanwhile). */
+  private openNameKeyboard() {
+    if (this.nameKeyboard) return
+    this.nameInput.blur()
+    this.nav.enabled = false
+    this.nameKeyboard = new TextKeyboard(this, {
+      title: 'Your name',
+      value: this.nameInput.value,
+      maxLength: NAME_MAX_LENGTH,
+      acceptsPad: pad => slotOfPad(this.input.gamepad, pad) === 0,
+      onInput: value => this.onNameInput(value),
+      onClose: () => {
+        this.nameKeyboard = undefined
+        this.nav.enabled = true
+      },
+    })
   }
 
   /** Gently pulse the name input's border black ↔ red while the name is invalid. */
@@ -462,12 +413,24 @@ export class Lobby extends Scene {
     })
   }
 
+  /**
+   * The controller slot we enter a room with: the slot of the pad that pressed the button (Gamepad
+   * 1, the only one operating the Lobby), else (a mouse click) the lowest slot with a pad. Our
+   * other slots join in the game selection room (A).
+   */
+  private enterSlot(): number {
+    const slot = this.activatingPad ? slotOfPad(this.input.gamepad, this.activatingPad) : -1
+    return slot >= 0 ? slot : firstFilledSlot()
+  }
+
   private onCreateRoom() {
-    this.enterRoom(() => client.create(GAME_ROOM, { name: this.playerName, localPlayers: localPlayerCount() }))
+    const localPlayers = [this.enterSlot()]
+    this.enterRoom(() => client.create(GAME_ROOM, { name: this.playerName, localPlayers }))
   }
 
   private onJoinRoom(room: RoomListing) {
-    this.enterRoom(() => client.joinById(room.roomId, { name: this.playerName, localPlayers: localPlayerCount() }))
+    const localPlayers = [this.enterSlot()]
+    this.enterRoom(() => client.joinById(room.roomId, { name: this.playerName, localPlayers }))
   }
 
   /** Create or join a game room, then leave the lobby and switch to the room's scene. */
@@ -525,6 +488,17 @@ export class Lobby extends Scene {
 
   private renderList() {
     this.list.removeAll(true)
+    const { width } = this.scale
+    const panelLeft = (width - PANEL_WIDTH) / 2
+    const navItems: NavItem[] = [
+      {
+        key: 'name', x: panelLeft + NAME_INPUT_WIDTH / 2, y: HEADER_Y,
+        // An outline: the border is the invalid-name blink
+        setFocused: focused => { this.nameInput.style.outline = focused ? `${FOCUS_STROKE}px solid #${COLOR_FOCUS.toString(16)}` : 'none' },
+        activate: () => this.openNameKeyboard(),
+      },
+      this.buttonNavItem('create', this.createRoomButton, panelLeft + PANEL_WIDTH - 140, HEADER_Y),
+    ]
 
     if (this.rooms.size === 0) {
       const message = SANDBOX_GAME
@@ -547,23 +521,50 @@ export class Lobby extends Scene {
       )
 
       if (this.status === 'failed') {
-        this.list.add(createButton(this, PANEL_WIDTH / 2, ROW_HEIGHT * 2.2, 200, 60, 'Retry', () => this.connect()))
+        const retry = createButton(this, PANEL_WIDTH / 2, ROW_HEIGHT * 2.2, 200, 60, 'Retry', () => this.connect())
+        this.list.add(retry)
+        navItems.push(this.buttonNavItem('retry', retry, panelLeft + PANEL_WIDTH / 2, LIST_TOP + ROW_HEIGHT * 2.2))
       }
     }
 
     let i = 0
     for (const room of this.rooms.values()) {
-      this.list.add(this.createRow(room, i * ROW_HEIGHT, i % 2 === 0 ? COLOR_ROW_A : COLOR_ROW_B))
+      const y = i * ROW_HEIGHT
+      const { row, join } = this.createRow(room, y, i % 2 === 0 ? COLOR_ROW_A : COLOR_ROW_B)
+      this.list.add(row)
+      navItems.push({
+        ...this.buttonNavItem(`join:${room.roomId}`, join, panelLeft + PANEL_WIDTH - 100, LIST_TOP + y + ROW_HEIGHT / 2),
+        onFocus: () => this.scrollIntoView(y),
+      })
       i++
     }
 
     // Re-clamp: the list may have shrunk
     this.setScroll(this.scrollY)
+    this.nav?.setItems(navItems)
+  }
+
+  private buttonNavItem(key: string, button: GameObjects.Container, x: number, y: number): NavItem {
+    return {
+      key, x, y,
+      setFocused: focused => setButtonFocused(button, focused),
+      // Remember which pad pressed it: Create / Join enter with that pad's slot
+      activate: pad => {
+        this.activatingPad = pad
+        try { pressButton(button) } finally { this.activatingPad = undefined }
+      },
+    }
+  }
+
+  /** Scroll the list so the row at `y` (list coordinates) is fully visible. */
+  private scrollIntoView(y: number) {
+    if (y < this.scrollY) this.setScroll(y)
+    else if (y + ROW_HEIGHT > this.scrollY + this.listHeight) this.setScroll(y + ROW_HEIGHT - this.listHeight)
   }
 
   private createRow(room: RoomListing, y: number, color: number) {
     // Full for us: not enough free seats for all our local players
-    const full = room.locked || room.players + localPlayerCount() > MAX_PLAYERS_PER_ROOM
+    const full = room.locked || room.players + 1 > MAX_PLAYERS_PER_ROOM
     const midY = ROW_HEIGHT / 2
 
     const bg = this.add.rectangle(0, 0, PANEL_WIDTH, ROW_HEIGHT - 4, color).setOrigin(0)
@@ -574,7 +575,7 @@ export class Lobby extends Scene {
     const join = createButton(this, PANEL_WIDTH - 100, midY - 2, 160, 50, full ? 'Full' : 'Join',
       () => this.onJoinRoom(room), !full && this.canEnterRoom)
 
-    return this.add.container(0, y, [bg, name, players, id, join])
+    return { row: this.add.container(0, y, [bg, name, players, id, join]), join }
   }
 }
 

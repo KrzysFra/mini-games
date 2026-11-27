@@ -2,9 +2,11 @@ import { NAME_MAX_LENGTH } from "./constants.js";
 import type { GameInputLike } from "./games/car-roquelike/controls.js";
 
 /**
- * Local players: one connection (a browser tab) can carry several players, one per gamepad
- * (keyboard + the first pad = slot 0). Each is a full player in the room, keyed by
- * `localPlayerId(sessionId, slot)`; slot 0's id is the plain sessionId.
+ * Local players: one connection (a browser tab) has `MAX_LOCAL_PLAYERS` controller slots
+ * (0-based here, shown as 1..4), each filled by a gamepad on the client. It joins a room with some
+ * of them (not necessarily consecutive: slots 0 and 2 = "Kris 1" and "Kris 3"; a single one = "Kris"); each is a full
+ * player in the room, keyed by `localPlayerId(sessionId, slot)` (slot 0's id is the plain sessionId).
+ * Games are tied to the slot, not to a pad: whichever pad fills the slot controls that player.
  */
 export const MAX_LOCAL_PLAYERS = 4;
 
@@ -12,17 +14,29 @@ export const MAX_LOCAL_PLAYERS = 4;
 export const localPlayerId = (sessionId: string, slot: number): string =>
   (slot === 0 ? sessionId : `${sessionId}:${slot}`);
 
-/** Display name of a local player: the tab's name for slot 0, "<name> 2", "<name> 3", ... for the others. */
-export const localPlayerName = (name: string, slot: number): string => {
-  if (slot === 0) { return name; }
+/**
+ * Display name of a local player: the plain name when the connection has just one player (whatever
+ * its slot), otherwise "<name> <slot number>" ("Kris 1", "Kris 3", ...).
+ */
+export const localPlayerName = (name: string, slot: number, players: number): string => {
+  if (players <= 1) { return name; }
   const suffix = ` ${slot + 1}`;
   return name.slice(0, NAME_MAX_LENGTH - suffix.length).trimEnd() + suffix;
 };
 
-/** How many local players a join asks for (`options.localPlayers`), clamped to 1..`MAX_LOCAL_PLAYERS`. */
-export const sanitizeLocalPlayerCount = (raw: unknown): number => {
-  const n = typeof raw === "number" && Number.isFinite(raw) ? Math.floor(raw) : 1;
-  return Math.max(1, Math.min(MAX_LOCAL_PLAYERS, n));
+/**
+ * The slots a join asks for (`options.localPlayers`): a list of slots (distinct, sorted, invalid ones
+ * dropped), or a count n = slots 0..n-1; never empty (slot 0 by default).
+ */
+export const sanitizeLocalSlots = (raw: unknown): number[] => {
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    const n = Math.max(1, Math.min(MAX_LOCAL_PLAYERS, Math.floor(raw)));
+    return Array.from({ length: n }, (_, slot) => slot);
+  }
+  const slots = Array.isArray(raw)
+    ? [...new Set(raw.filter(s => Number.isInteger(s) && s >= 0 && s < MAX_LOCAL_PLAYERS) as number[])].sort()
+    : [];
+  return slots.length > 0 ? slots : [0];
 };
 
 /** A slot from a message payload (`{ slot }`); anything else is slot 0. */

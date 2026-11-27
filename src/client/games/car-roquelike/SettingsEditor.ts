@@ -3,7 +3,7 @@ import {
   MAX_WEIGHT, MAX_WEIGHT_DISTANCE, MAX_WEIGHT_ROWS, parseCarSettings, sanitizeCarSettings, type CarRoquelikeSettings,
 } from '@shared/games/car-roquelike/settings'
 import type { SettingsEditor } from '../settings'
-import { createHtmlButton, htmlInputStyle } from '@core/ui'
+import { FONT_FAMILY, createHtmlButton, htmlInputStyle } from '@core/ui'
 
 type Row = CarRoquelikeSettings['obstacleWeights'][number]
 
@@ -32,11 +32,11 @@ export function createCarSettingsEditor(send: (settings: object | null) => void)
     '(the last for good). Distance: from the previous row\'s start (the first: from the road\'s start; ' +
     `the camera covers about 50000 a minute). Weight 1 = a ${Math.round(OBSTACLE_CHANCE * 100)}% chance per ` +
     `${OBSTACLE_SEGMENT} of road; a kind's share of spawns is its share of the row's total.`
-  Object.assign(help.style, { font: '22px Arial', color: '#9fb3bb', marginBottom: '16px', lineHeight: '1.35' })
+  Object.assign(help.style, { font: `22px ${FONT_FAMILY}`, color: '#9fb3bb', marginBottom: '16px', lineHeight: '1.35' })
   element.appendChild(help)
 
   const table = document.createElement('table')
-  Object.assign(table.style, { borderCollapse: 'collapse', font: '24px Arial', color: '#ffffff' })
+  Object.assign(table.style, { borderCollapse: 'collapse', font: `24px ${FONT_FAMILY}`, color: '#ffffff' })
   const head = table.createTHead().insertRow()
   const headCell = (content: string | HTMLElement) => {
     const th = document.createElement('th')

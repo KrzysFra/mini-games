@@ -2,107 +2,83 @@ import type { Input } from 'phaser'
 import { MAX_LOCAL_PLAYERS } from '@shared/local-players'
 
 /**
- * This tab's local players: which gamepad (browser `Gamepad.index`) each slot plays with.
- * Slot 0 always exists and also has the keyboard (and mouse); it may have no pad. Set up in the
- * Lobby (A on a pad claims a slot, B / Back frees it) and joined with as `localPlayers`. Kept in
- * sessionStorage, so a reload resumes the room with the same pads. Storage can be unavailable or
- * throw; then it just isn't kept.
+ * This tab's controller slots (0-based, shown as Gamepad 1..`MAX_LOCAL_PLAYERS`): only gamepads
+ * fill them, never the keyboard.
+ *
+ * - **Pads fill slots on A**: a connected pad without a slot takes the lowest free slot when A is
+ *   pressed on it (no other button does); a pad that disconnects frees its slot (`reconcilePads`,
+ *   every game step). E.g. pads in slots 1, 2, 3; 2 disconnects; the next pad to press A gets slot 2.
+ * - **Vacating**: in the controller setup screen a pad can give up its slot (`vacateSlot`) while
+ *   staying connected; it takes one again with its next A press (after letting go of A).
+ * - **Players are slots**: a room player belongs to a slot ("Kris 1", "Kris 3"), not to a pad. The
+ *   tab enters a room with the slot of the pad that pressed Create / Join (Gamepad 1: only it
+ *   operates the Lobby); other slots join in the game selection room with A. Games read a player's
+ *   input from its slot, whatever pad is in it, so a lost pad's player keeps playing once another
+ *   pad fills the slot.
  */
-const STORAGE_KEY = 'mini-games.localPads'
 
 /** Standard-mapping button indices (https://w3c.github.io/gamepad/#remapping). */
 export const PAD_A = 0
 export const PAD_B = 1
+export const PAD_X = 2
+export const PAD_Y = 3
+export const PAD_L1 = 4
+export const PAD_R1 = 5
 export const PAD_BACK = 8
 export const PAD_START = 9
 
-type PadIndex = number | null
+/** Browser `Gamepad.index` of the pad in each slot, `null` = free. */
+const padIndices: (number | null)[] = Array.from({ length: MAX_LOCAL_PLAYERS }, (): number | null => null)
 
-const load = (): PadIndex[] => {
-  try {
-    const parsed: unknown = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null')
-    if (Array.isArray(parsed) && parsed.length >= 1 && parsed.length <= MAX_LOCAL_PLAYERS
-      && parsed.every(i => i === null || (Number.isInteger(i) && i >= 0))) {
-      return parsed as PadIndex[]
-    }
-  } catch {
-    // Unreadable: start with just the keyboard player
-  }
-  return [null]
-}
-
-const save = () => {
-  try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(pads))
-  } catch {
-    // Storage unavailable — a reload just won't remember the pads
-  }
-}
-
-/** Pad index per slot (slot 0 may be `null`: keyboard only). */
-let pads: PadIndex[] = load()
-
-/** How many local players this tab joins rooms with (1..`MAX_LOCAL_PLAYERS`). */
-export const localPlayerCount = () => pads.length
-
-/** The browser pad index a slot plays with, if any. */
-export const padIndexOfSlot = (slot: number): number | undefined => pads[slot] ?? undefined
+/** Per browser index: A was down at the last check (a slot is taken as A goes down). */
+const aWasDown: boolean[] = []
 
 /**
- * Claim a pad for a local player: the keyboard player's if it has none yet, otherwise a new slot.
- * Returns its slot, or -1 when every slot is taken.
+ * Bring the slots in line with the connected pads (call once per game step, after the scenes'
+ * update, so the A press that takes a slot does nothing else): slots whose pad is gone are freed,
+ * then each slotless pad whose A just went down (in browser index order) takes the lowest free slot.
  */
-export const claimPad = (index: number): number => {
-  const existing = pads.indexOf(index)
-  if (existing >= 0) return existing
-  if (pads[0] === null) {
-    pads[0] = index
-  } else if (pads.length < MAX_LOCAL_PLAYERS) {
-    pads.push(index)
-  } else {
-    return -1
+export const reconcilePads = (live: readonly (Gamepad | null)[]) => {
+  const connected = (index: number) => (live[index]?.connected ? live[index] : undefined)
+  for (let slot = 0; slot < padIndices.length; slot++) {
+    const index = padIndices[slot]
+    if (index !== null && !connected(index)) padIndices[slot] = null
   }
-  save()
-  return pads.indexOf(index)
-}
-
-/** Give a pad back: slot 0 keeps playing on the keyboard, any other slot is removed (later ones move up). */
-export const releasePad = (index: number) => {
-  const slot = pads.indexOf(index)
-  if (slot < 0) return
-  if (slot === 0) pads[0] = null
-  else pads.splice(slot, 1)
-  save()
+  for (let index = 0; index < live.length; index++) {
+    const aDown = !!connected(index)?.buttons[PAD_A]?.pressed
+    const aPressed = aDown && !aWasDown[index]
+    aWasDown[index] = aDown
+    if (!aPressed || padIndices.includes(index)) continue
+    const free = padIndices.indexOf(null)
+    if (free >= 0) padIndices[free] = index // (every slot taken: ignored until one frees up)
+  }
+  aWasDown.length = live.length
 }
 
 /**
- * The gamepad a local player plays with (connected ones only). With no pad claimed at all, the
- * keyboard player takes the first pad, so a single player doesn't need the Lobby setup.
+ * The pad in a slot gives it up (controller setup screen); it stays connected, without a slot,
+ * until its next A press (A is part of the combo, so it has to be let go of first).
  */
+export const vacateSlot = (slot: number) => {
+  if (padIndices[slot] != null) padIndices[slot] = null
+}
+
+/** The slot a browser pad index is in, or -1 (not connected, no A pressed yet, vacated, or every slot taken). */
+export const slotOfPadIndex = (index: number): number => padIndices.indexOf(index)
+
+/** The browser pad index in a slot, or `null` (free). */
+export const padIndexOfSlot = (slot: number): number | null => padIndices[slot] ?? null
+
+/** The lowest slot with a pad, or 0 when none has one. */
+export const firstFilledSlot = (): number => Math.max(0, padIndices.findIndex(index => index !== null))
+
+/** The (connected) pad in a slot, or `undefined` while the slot is free. */
 export const padOfSlot = (gamepad: Input.Gamepad.GamepadPlugin | undefined, slot: number): Input.Gamepad.Gamepad | undefined => {
-  if (!gamepad) return undefined
-  const index = pads[slot]
-  const pad = index != null ? gamepad.gamepads[index]
-    : slot === 0 && pads.length === 1 ? gamepad.pad1 : undefined
+  const index = padIndexOfSlot(slot)
+  const pad = index !== null ? gamepad?.gamepads[index] : undefined
   return pad?.connected ? pad : undefined
 }
 
-/** The local player a pad belongs to (see `padOfSlot`), or -1. */
-export const slotOfPad = (gamepad: Input.Gamepad.GamepadPlugin | undefined, pad: Input.Gamepad.Gamepad): number => {
-  for (let slot = 0; slot < pads.length; slot++) {
-    if (padOfSlot(gamepad, slot) === pad) return slot
-  }
-  return -1
-}
-
-/** Why gamepads can't work here, if they can't. */
-export const gamepadProblem = (gamepad: Input.Gamepad.GamepadPlugin | undefined): string | undefined =>
-  !window.isSecureContext ? 'Gamepads need localhost or https'
-    : !gamepad ? 'Gamepads not supported'
-      : undefined
-
-/** A pad's name, shortened for labels ("Xbox 360 Controller (XInput STANDARD GAMEPAD)" → before the parenthesis). */
-export const shortPadName = (pad: Input.Gamepad.Gamepad, max = 24): string => {
-  const name = pad.id.replace(/\s*\(.*$/, '').trim() || pad.id
-  return name.length > max ? `${name.slice(0, max - 1)}…` : name
-}
+/** The slot a pad is in, or -1. */
+export const slotOfPad = (gamepad: Input.Gamepad.GamepadPlugin | undefined, pad: Input.Gamepad.Gamepad): number =>
+  (gamepad && pad?.connected ? slotOfPadIndex(pad.index) : -1)

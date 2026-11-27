@@ -1,4 +1,8 @@
-import { AUTO, Game, Scale, Types } from 'phaser'
+import { AUTO, Core, Game, Scale, Types } from 'phaser'
+import { attachGamepadIndicator } from '@core/gamepad-indicator'
+import { reconcilePads } from '@core/local-players'
+import { loadPadGlyphFont } from '@core/pad-glyphs'
+import { installControllerButtonIndicator } from './scenes/ControllerButtonIndicator'
 import { configLobby } from './scenes/Lobby'
 
 let currentGameIndex = 0
@@ -25,9 +29,24 @@ const startGame = (config: Types.Core.GameConfig) => {
     // Every scene can read gamepads (local players claim theirs in the Lobby)
     input: { gamepad: true },
   })
+  attachGamepadIndicator(currentGame)
+  installControllerButtonIndicator(currentGame)
+  trackLocalPads(currentGame)
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+/**
+ * Keep the controller slots in step with the connected pads (`reconcilePads`: A takes a slot).
+ * After the scenes' update, so the A press that takes a slot isn't also handled by a scene (it
+ * saw the pad without a slot).
+ */
+const trackLocalPads = (game: Game) => {
+  const onPostStep = () => reconcilePads(navigator.getGamepads?.() ?? [])
+  game.events.on(Core.Events.POST_STEP, onPostStep)
+  game.events.once(Core.Events.DESTROY, () => game.events.off(Core.Events.POST_STEP, onPostStep))
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  await loadPadGlyphFont()
   startGame(games[currentGameIndex])
 })
 

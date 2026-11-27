@@ -15,6 +15,7 @@ Browser-based multiplayer mini-games collection. Early development stage.
 - `npm test` — mocha + `@colyseus/testing` against the real server (`test/*.test.ts`)
 - `npm run build` — builds `dist/client` and `dist/server`
 - `npm run loadtest` — `@colyseus/loadtest` with `loadtest/example.ts`
+- `npm run build:glyphs` — regenerates `public/fonts/pad-glyphs.otf` (committed) from `scripts/build-pad-glyphs.ts`
 - Dev-only routes: `/playground`, `/monitor` (disabled when `NODE_ENV=production`)
 
 ## Structure
@@ -23,25 +24,31 @@ src/server/            Colyseus server — app.config.ts (Vite serverEntry), roo
 src/client/            Phaser client — main.ts (entry, game switcher), core/ (shared client services)
 src/client/core/network.ts   the single shared Colyseus Client (same-origin endpoint)
 src/client/core/player-name.ts   player name persisted in localStorage (load/save, failure-safe)
-src/client/core/local-players.ts   this tab's local players: pad index per slot (sessionStorage), claimPad/releasePad,
+src/client/core/local-players.ts   this tab's controller slots: pad per slot (reconcilePads, vacateSlot),
                         padOfSlot/slotOfPad, PAD_* button indices; see Local players in Notes
-src/client/core/ui.ts   shared menu widgets: createButton / setButtonEnabled / setButtonLabel, textStyle, titleStyle,
-                        HTML ones for panels over the game: createHtmlButton, htmlInputStyle
+src/client/core/gamepad-indicator.ts   top-left box on every scene: controller icon + connected pad count + the `PAD.Y` glyph
+src/client/core/pad-glyphs.ts   `PAD.A/B/X/Y`, `DPAD.up/right/down/left`: positional glyphs of the `PadGlyphs` font
+                        (`loadPadGlyphFont`, awaited in main.ts before the game starts); see Button glyphs in Conventions
+src/client/core/ui.ts   shared menu widgets: createButton / setButtonEnabled / setButtonLabel / pressButton /
+                        setButtonFocused, FONT_FAMILY, textStyle, titleStyle, createPadGlyph / setPadGlyphLit, HTML
+                        ones for panels over the game: createHtmlButton, htmlInputStyle
+src/client/core/menu-nav.ts   `MenuNav`: gamepad navigation for menu scenes (see Menu navigation in Notes)
+src/client/core/text-keyboard.ts   `TextKeyboard`: on-screen QWERTY keyboard overlay for typing with a gamepad
 src/client/core/sandbox.ts   `SANDBOX_GAME` from `VITE_SANDBOX` (dev only), see Sandbox mode in Notes
 src/client/core/session.ts   the game room the player is in (`currentRoom`), outlives scenes; keeps its
                              reconnection token in sessionStorage so the Lobby resumes it after a reload
 src/client/sandbox/    experiments & prototypes (examples/, pill-move/) — not real games
 src/client/game/scenes Lobby.ts (startup scene: connects to the `lobby` room, name input, live room list,
-                       create/join), GameSelectionRoom.ts (after entering a room: leave/ready buttons, mini-game picker,
-                       8 player slots with ready state — all rendered from the room state; gear button top right
-                       → SettingsPanel.ts, an HTML panel with the selected game's settings editor)
+                       create/join), GameSelectionRoom.ts (after entering a room, gamepad-driven: game card, 8 player bars
+                       with ready state and A/B hints on ours — all rendered from the room state; the creator's
+                       gear (or Start) → SettingsPanel.ts, an HTML panel with the selected game's settings editor)
 src/client/games/      mini-game scenes: registry.ts (`MINI_GAMES` id → scene key + lazy `import()`),
                        MiniGameScene.ts (base: room handlers, back to selection/lobby),
                        settings.ts (`MINI_GAMES` id → room settings editor; none = "No settings available"),
                        placeholder/PlaceholderGame.ts (one dot per player, any key → random color),
                        car-roquelike/ (see car-roquelike in Notes: CarRoquelikeGame.ts (the scene), RoadView.ts
                        (dirt + road pieces), DestructionView.ts (void + crumbling edge), playerInput.ts
-                       (keyboard/gamepad → `GameInput`), CpuDrivers.ts, SettingsEditor.ts (obstacle weights table))
+                       (slot pads → `GameInput`), CpuDrivers.ts, SettingsEditor.ts (obstacle weights table))
 src/server/games/      server side of mini-games that simulate: registry.ts (`MINI_GAMES` id → `ServerMiniGame`
                        factory), types.ts, car-roquelike/CarRoquelikeSim.ts (authoritative matter world)
 src/shared/games/      per-game shared code: car-roquelike/ (constants, controls.ts (input → `CarControls`),
@@ -54,7 +61,8 @@ src/shared/            code used by BOTH sides: constants, player-name sanitizin
                        list: car-roquelike first/default, then placeholders), game-settings.ts (per-game
                        room settings sanitizers),
                        pure simulation logic
-public/                static assets (served at /, e.g. 'assets/block.png')
+public/                static assets (served at /, e.g. 'assets/block.png'; fonts/pad-glyphs.otf)
+scripts/               dev tools run with tsx: build-pad-glyphs.ts (the `PadGlyphs` font, via `opentype.js`)
 test/                  server tests; all files share one booted server via `test/server.ts`
 ```
 Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`, `shared/games/<game>/`.
@@ -76,6 +84,13 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   `src/client/games/registry.ts`; GameSelectionRoom loads and `scene.add`s it when `phase` becomes `"playing"`.
   Physics is per scene: `super({ key, physics: { default: 'arcade' | 'matter', ... } })`, none if omitted;
   external engines are created in `createGame`, stepped in `update`, freed in `disposeGame`.
+- **Button glyphs**: player-facing text never names the face buttons A, B, X, Y by letter. It shows their position
+  instead: `PAD.A` etc. (`core/pad-glyphs.ts`; four circles in a diamond, the button's one filled: A bottom, B right,
+  X left, Y top), inline in any string (`` `Press ${PAD.A} to join` ``). They're characters of the single-color
+  `PadGlyphs` font (Private Use Area U+E000..E003, `unicode-range` limited, so they take the text color), so every
+  Phaser or HTML font lists it first: use `FONT_FAMILY` / `textStyle` from `core/ui.ts`, never a bare `Arial`. A
+  standalone hint that lights up: `createPadGlyph` / `setPadGlyphLit`. The D-pad directions are glyphs too, `DPAD.up`
+  etc. (U+E004..E007: a cross, the pressed arm filled; not used yet). Other buttons (Start, Back, L1, …) stay words.
 - **HTML inputs in scenes**: append the element to `this.game.domContainer` with absolute positioning in
   game coordinates (the container is game-sized and CSS-scaled with the canvas), set
   `pointer-events: auto`, remove it on scene `shutdown` and `destroy`, and add `dom: { createContainer: true }` to the
@@ -109,20 +124,61 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   filter to `my_room`. Create/Join call `client.create('my_room')` / `joinById` with `{ name, localPlayers }`, then
   the Lobby leaves `lobby` and starts `GameSelectionRoom`. `GameSelectionRoom` (server) rejects joins without a valid name
   and puts a display `title` ("<name>'s room") in its metadata — the listing's `name` is the room type.
-- **Local players** (couch multiplayer, up to `MAX_LOCAL_PLAYERS` = 4 per tab, XInput's limit): one connection
-  carries all of a tab's players. Player ids are `localPlayerId(sessionId, slot)` (`shared/local-players.ts`;
-  slot 0 = the plain sessionId, others `"<sessionId>:<slot>"`); `players`, `cars`, winners etc. are keyed by
-  player id, and `Player.owner`/`slot` say which connection and slot. Slot 0 is the keyboard (+ mouse) and its
-  pad; extra players are named `"<name> 2"`.. (`localPlayerName`). They're set up in the Lobby's strip (A on a
-  pad claims a slot, B/Back frees it; `core/local-players.ts`, kept in sessionStorage); to change them, leave
-  the room. With no pad claimed, slot 0 uses `pad1`. Seats are players: the server rejects a join that
+- **Local players** (couch multiplayer, up to `MAX_LOCAL_PLAYERS` = 4 per tab, XInput's limit): only gamepads,
+  the keyboard never controls a player. A tab has 4 **controller slots** (0-based in code, shown 1..4;
+  `core/local-players.ts`): a connected pad without a slot takes the lowest free slot when A is
+  pressed on it (only A; that press does nothing else), a pad that disconnects frees its slot; nothing remembers
+  devices (`reconcilePads`, every `POST_STEP`, after the scenes saw the pad slotless; `trackLocalPads` in
+  `main.ts`). The only way to give up a slot while connected is A + X + L1 + R1 in the controller setup screen
+  (`vacateSlot`): the pad is slotless until its next A press. Players are slots, not
+  pads: one connection carries all of a tab's players, one per slot in the room (may have gaps: slots 0 and 2 =
+  "Kris 1" and "Kris 3"; a connection with a single player is just "Kris" whatever its slot; `localPlayerName`, the
+  server renames on every add, from the name it joined with, `connectionName`). A tab enters a room (Create / Join
+  / sandbox) with one slot (`localPlayers: [slot]`, `sanitizeLocalSlots`; a count n = slots 0..n-1 is accepted
+  too): the slot of the pad whose A pressed the button, else the lowest slot with a pad (`firstFilledSlot`). Games read each player's input from the pad currently in its
+  slot (`padOfSlot` / `slotOfPad`), so when a pad drops its player stays in, with no input, until another pad
+  fills that slot. Player ids are `localPlayerId(sessionId, slot)` (`shared/local-players.ts`; slot 0 = the plain
+  sessionId, others `"<sessionId>:<slot>"`); `players`, `cars`, winners etc. are keyed by player id, and
+  `Player.owner`/`slot` say which connection and slot. Our other slots with a pad join in the game selection room: their empty
+  bars say "Press A to join", A sends `addLocalPlayer`. B in the Lobby does nothing. Our players whose slot has no pad show "No controller" on their GameSelectionRoom bar, and the
+  gamepad box shows its count + "!" in red. Seats are players: the server rejects a join that
   doesn't fit (`players + localPlayers > MAX_PLAYERS_PER_ROOM`), locks the room when full (`updateCapacity`;
   not in the sandbox) and lists `metadata.players`. Gamepads are enabled game-wide (`input: { gamepad: true }`
-  in `main.ts`); `PAD_A`/`PAD_B`/`PAD_BACK`/`PAD_START` are standard-mapping indices.
-- Game selection room messages: `setReady` (`{ slot, ready }`, or a boolean for slot 0; A on a pad toggles its
-  player, the Ready button slot 0) and `selectGame` (a `MINI_GAMES` id; any player may
-  switch, and switching resets everyone's `ready`). Both only apply while `phase` is `"selection"`.
-- Room settings (gear button): `state.gameSettings` maps a `MINI_GAMES` id → its settings as JSON
+  in `main.ts`); `PAD_A`/`PAD_B`/`PAD_BACK`/`PAD_START` are standard-mapping indices. On every scene, a box
+  in the top left shows a controller icon and the number of pads in a slot (`core/gamepad-indicator.ts`, HTML
+  in `game.domContainer`, attached per `Game` in `main.ts`, checked every step); with none it also covers the game
+  with a "connect a gamepad and press A" overlay (blocks clicks; the box stays on top). Y on any pad (polled from `navigator.getGamepads()`
+  each game step, `installControllerButtonIndicator` in `main.ts`) opens `scenes/ControllerButtonIndicator.ts`
+  on top of whatever runs: 4 quarters (controller slots = Gamepad 1..4; pads only, no players), a controller graphic each
+  lighting up the inputs of the pad in it, "Disconnect: A, X, L1, R1" (held together: `vacateSlot`); every slot's pad holding Start + Back (or Escape) closes it. While open, the other scenes keep running with their
+  input off (`scene.input.enabled` / `keyboard.enabled`, re-applied every frame; pad buttons are synced
+  without events on the way back so the held Start/Back don't fire), and the `controller-setup-open` class
+  on the DOM container hides the HTML over the game, the gamepad box included (`style.css`). The car game drives with no input then.
+- **Menu navigation** (`core/menu-nav.ts`): the Lobby makes a `MenuNav` and give it
+  `NavItem`s (key, layout center, `setFocused`, optional `activate(pad)` / `horizontal(dir)` / `onFocus`),
+  again whenever they're rebuilt (the highlight stays on the same key). The pads it accepts (Lobby: only
+  Gamepad 1 = slot 0) move one shared highlight with D-pad / left stick to the nearest item that way (held = repeats), A activates; hidden until a pad is first used
+  (`revealed` option: shown from the start). `enabled = false` pauses a nav while another is on top; `destroy()` ends one early.
+  Lobby: the name input, Create room, Retry, each room's Join (focusing a row scrolls it into view; Create / Join
+  enter with the slot of the pad whose A pressed it, i.e. slot 0). A on the name input opens `core/text-keyboard.ts`
+  (`TextKeyboard`): an HTML overlay with an on-screen QWERTY keyboard (digits, letters, Shift: off → next letter →
+  caps lock, Space, ⌫, Done) and its own revealed `MenuNav` (the Lobby's is disabled meanwhile); A presses a key,
+  B deletes, X cycles Shift, Start/Back/Done close it. Its text field keeps the focus, so the physical keyboard
+  (Enter/Escape close) and mouse work too; edits go through `Lobby.onNameInput`. Y opens the
+  controller setup screen from every pad, slot or not.
+- **Game selection controls** (no buttons): A on a local player's pad toggles their ready (A on
+  our slot that isn't in the room yet: it joins); B lights on our
+  players' bars while held, and once every one of our players with a connected pad holds it at once, the
+  connection leaves (Escape on the keyboard also leaves). The room's creator (`state.creator`, its first
+  joiner; none in the sandbox) picks the game with left / right (D-pad or stick, once per push) on the pad
+  of its first (lowest slot) player and opens / closes the settings with its Start (or the gear, creator only).
+  When the creator leaves for good (on purpose, or its reconnection window ran out), the server
+  `disconnect()`s the room; the others land in the Lobby with "The room was closed" (`notice`).
+- Game selection room messages: `setReady` (`{ slot, ready }`, or a boolean for slot 0) , `selectGame`
+  (a `MINI_GAMES` id; the creator only; switching resets everyone's `ready`) and `addLocalPlayer` (`{ slot }`:
+  another of the connection's slots joins, not ready; ignored if already in or no free seat). All only apply while `phase`
+  is `"selection"`.
+- Room settings (the creator's gear / Start; `setGameSettings` is creator only): `state.gameSettings` maps a `MINI_GAMES` id → its settings as JSON
   (missing = the game's defaults). `setGameSettings` (`{ game, settings }`, `settings: null` = defaults;
   `"selection"` only) sanitizes via `shared/game-settings.ts` (ignored if invalid or the game has none) and
   resets everyone's `ready`. A game gets settings with a sanitizer there plus an editor in
@@ -132,9 +188,9 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
 - Room `phase`: `"selection"` → `"playing"` once every player is ready (checked on `setReady` and on leave).
   Clients follow it: GameSelectionRoom starts the selected game's scene via the registry (`car-roquelike` →
   `CarRoquelikeGame`, the placeholder entries → `PlaceholderGame`), which goes back if the phase returns to `"selection"`.
-- Placeholder game messages (`{ slot }` or no payload = slot 0, `"playing"` only; a pad's buttons send them
-  for its player): `changeColor` — the server picks a random
-  `Player.color`; dots start at `DEFAULT_DOT_COLOR` (red). `escape` (Escape key) — sets `Player.escaped`
+- Placeholder game messages (`{ slot }` or no payload = slot 0, `"playing"` only; the pad in a player's slot sends them,
+  no keyboard): `changeColor` (any button) — the server picks a random
+  `Player.color`; dots start at `DEFAULT_DOT_COLOR` (red). `escape` (Start/Back) — sets `Player.escaped`
   ("ESC" in the dot); once every player has escaped (checked on `escape` and on leave) the phase returns
   to `"selection"` and everyone's `ready`/`escaped`/`color` reset.
 - **car-roquelike**: server-authoritative matter world (`CarRoquelikeSim`, 30 inputs/s, physics
@@ -148,9 +204,9 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   directional: input (`x`, `y`) is the world/screen direction to drive in (+y down; length = throttle,
   0 = brake), and `resolveCarControls` steers toward it (proportional to the angle off, full at
   `CAR_STEER_FULL_ANGLE`), with an automatic handbrake beyond `CAR_AUTO_HANDBRAKE_ANGLE` (80°); there is
-  no reverse. `INPUT_BUTTONS.ACTION` forces the handbrake. Per local player (`readLocalInputs`): its pad's D-pad
-  and left stick (round deadzone), plus the keyboard (WASD/arrows) for slot 0, summed and capped at length 1;
-  A/Space = handbrake, Start/Back = escape (that player). All local cars are predicted with their slot of the
+  no reverse. `INPUT_BUTTONS.ACTION` forces the handbrake. Per controller slot (`readLocalInputs`): the D-pad of the pad in it
+  and left stick (round deadzone), summed and capped at length 1;
+  A = handbrake, Start/Back = escape (that player). All local cars are predicted with their slot of the
   command; only the other connections' cars repeat `inX`/`inY`/`inButtons`.
   Cars without an input coast (wheels straight). Handling (`handling.ts`, `driveCar`, called by
   `stepCarWorld` before each matter update with the resolved controls and the top speed there): an axle
