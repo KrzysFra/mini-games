@@ -2,7 +2,7 @@ import { KIND_LIST, OBSTACLE_CHANCE, OBSTACLE_KINDS, OBSTACLE_SEGMENT, type Obst
 import {
   MAX_WEIGHT, MAX_WEIGHT_DISTANCE, MAX_WEIGHT_ROWS, parseCarSettings, sanitizeCarSettings, type CarRoquelikeSettings,
 } from '@shared/games/car-roquelike/settings'
-import type { SettingsEditor } from '../settings'
+import type { SettingsControl, SettingsEditor } from '../settings'
 import { FONT_FAMILY, createHtmlButton, htmlInputStyle } from '@core/ui'
 
 type Row = CarRoquelikeSettings['obstacleWeights'][number]
@@ -13,9 +13,26 @@ const NEW_ROW_DISTANCE = 25000
 interface RowView {
   tr: HTMLTableRowElement
   startsAt: HTMLTableCellElement
-  distance: HTMLInputElement
-  weights: Record<ObstacleKind, HTMLInputElement>
+  distance: NumberField
+  weights: Record<ObstacleKind, NumberField>
+  remove: HTMLButtonElement
 }
+
+/** A drawn number box and the value it shows. */
+interface NumberField {
+  element: HTMLDivElement
+  value: number
+  max: number
+}
+
+/** The number boxes: the look of `htmlInputStyle`, the number on the right. */
+const FIELD_STYLE: Partial<CSSStyleDeclaration> = {
+  ...htmlInputStyle, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', userSelect: 'none',
+}
+
+/** Gamepad steps of the number fields (A / X subtract, Y / B add): distance, weights. */
+const DISTANCE_STEPS = { large: 1000, small: 100 }
+const WEIGHT_STEPS = { large: 1, small: 0.1 }
 
 const hex = (color: number) => `#${color.toString(16).padStart(6, '0')}`
 
@@ -24,7 +41,8 @@ const hex = (color: number) => `#${color.toString(16).padStart(6, '0')}`
  * its distance (from the previous row's start) and each kind's weight. Rows can be added and
  * deleted. Every change sends the whole table; the room state's copy is what's shown.
  */
-export function createCarSettingsEditor(send: (settings: object | null) => void): SettingsEditor {
+export function createCarSettingsEditor(send: (settings: object | null) => void,
+  controlsChanged: () => void): SettingsEditor {
   const element = document.createElement('div')
 
   const help = document.createElement('div')
@@ -40,7 +58,7 @@ export function createCarSettingsEditor(send: (settings: object | null) => void)
   const head = table.createTHead().insertRow()
   const headCell = (content: string | HTMLElement) => {
     const th = document.createElement('th')
-    Object.assign(th.style, { padding: '6px 10px', textAlign: 'left', fontWeight: 'normal', color: '#9fb3bb' })
+    Object.assign(th.style, { padding: '6px 10px', textAlign: 'right', fontWeight: 'normal', color: '#9fb3bb' })
     th.append(content)
     head.appendChild(th)
   }
@@ -77,31 +95,32 @@ export function createCarSettingsEditor(send: (settings: object | null) => void)
   /** The settings on display (the room's, or our last change until the room echoes it). */
   let shown = parseCarSettings(undefined)
 
-  /** The table as typed in. */
+  /** The table as shown. */
   const readRows = (): Row[] => views.map(view => {
     const weights: Partial<Record<ObstacleKind, number>> = {}
-    for (const kind of KIND_LIST) weights[kind] = Number(view.weights[kind].value)
-    return [Number(view.distance.value), weights] as const
+    for (const kind of KIND_LIST) weights[kind] = view.weights[kind].value
+    return [view.distance.value, weights] as const
   })
 
   /** Show a changed table right away (as the server will sanitize it) and send it. */
   const commit = (rows: Row[]) => {
     const settings = sanitizeCarSettings({ obstacleWeights: rows })
     if (!settings) return
-    render(settings, true)
+    render(settings)
     send(settings)
   }
 
-  const numberInput = (max: number, step: number) => {
-    const input = document.createElement('input')
-    input.type = 'number'
-    input.min = '0'
-    input.max = String(max)
-    input.step = String(step)
-    Object.assign(input.style, htmlInputStyle, { width: '150px' })
-    input.addEventListener('change', () => commit(readRows()))
-    input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur() })
-    return input
+  /** A number in a box (not an input: it's changed with the gamepad, see `controls`). */
+  const numberField = (max: number, width: number): NumberField => {
+    const element = document.createElement('div')
+    Object.assign(element.style, FIELD_STYLE, { width: `${width}px` })
+    element.textContent = '0'
+    return { element, value: 0, max }
+  }
+
+  const setField = (field: NumberField, value: number) => {
+    field.value = value
+    field.element.textContent = String(value)
   }
 
   const createRow = (): RowView => {
@@ -109,6 +128,7 @@ export function createCarSettingsEditor(send: (settings: object | null) => void)
     const cell = (content?: HTMLElement) => {
       const td = tr.insertCell()
       td.style.padding = '6px 10px'
+      td.style.textAlign = 'right'
       if (content) td.appendChild(content)
       return td
     }
@@ -116,15 +136,13 @@ export function createCarSettingsEditor(send: (settings: object | null) => void)
     index.style.color = '#9fb3bb'
     const startsAt = cell()
     startsAt.style.color = '#9fb3bb'
-    const distance = numberInput(MAX_WEIGHT_DISTANCE, 1000)
-    cell(distance)
-    const weights = {} as Record<ObstacleKind, HTMLInputElement>
+    const distance = numberField(MAX_WEIGHT_DISTANCE, 150)
+    cell(distance.element)
+    const weights = {} as Record<ObstacleKind, NumberField>
     for (const kind of KIND_LIST) {
-      weights[kind] = numberInput(MAX_WEIGHT, 0.1)
-      weights[kind].style.width = '120px'
-      cell(weights[kind])
+      weights[kind] = numberField(MAX_WEIGHT, 120)
+      cell(weights[kind].element)
     }
-    const view: RowView = { tr, startsAt, distance, weights }
     const remove = createHtmlButton('✕', () => {
       const rows = readRows()
       rows.splice(views.indexOf(view), 1)
@@ -133,13 +151,15 @@ export function createCarSettingsEditor(send: (settings: object | null) => void)
     remove.title = 'Delete row'
     remove.style.background = '#a84a42'
     cell(remove)
+    const view: RowView = { tr, startsAt, distance, weights, remove }
     return view
   }
 
-  /** Bring the table in line with `settings`; inputs being typed in are left alone, unless `force`. */
-  const render = (settings: CarRoquelikeSettings, force = false) => {
+  /** Bring the table in line with `settings`. */
+  const render = (settings: CarRoquelikeSettings) => {
     shown = settings
     const rows = settings.obstacleWeights
+    const rowCount = views.length
     while (views.length < rows.length) views.push(createRow())
     while (views.length > rows.length) views.pop().tr.remove()
 
@@ -149,15 +169,34 @@ export function createCarSettingsEditor(send: (settings: object | null) => void)
       startsAt += distance
       view.tr.cells[0].textContent = String(i + 1)
       view.startsAt.textContent = String(startsAt)
-      const set = (input: HTMLInputElement, value: number) => {
-        if (force || document.activeElement !== input) input.value = String(value)
-      }
-      set(view.distance, distance)
-      for (const kind of KIND_LIST) set(view.weights[kind], weights[kind] ?? 0)
+      setField(view.distance, distance)
+      for (const kind of KIND_LIST) setField(view.weights[kind], weights[kind] ?? 0)
     })
     addButton.disabled = rows.length >= MAX_WEIGHT_ROWS
     addButton.style.opacity = addButton.disabled ? '0.5' : '1'
+    if (views.length !== rowCount) controlsChanged()
   }
 
-  return { element, update: json => render(parseCarSettings(json)) }
+  /** A gamepad step on a number field: its value + `delta`, clamped, then the table is sent. */
+  const stepField = (field: NumberField, delta: number) => {
+    const value = Math.max(0, Math.min(field.max, field.value + delta))
+    setField(field, Math.round(value * 1000) / 1000)
+    commit(readRows())
+  }
+
+  const controls = (): SettingsControl[] => {
+    const numberControl = (key: string, field: NumberField, steps: typeof WEIGHT_STEPS) =>
+      ({ key, element: field.element, ...steps, step: (delta: number) => stepField(field, delta) })
+    return [
+      ...views.flatMap((view, i) => [
+        numberControl(`${i}.distance`, view.distance, DISTANCE_STEPS),
+        ...KIND_LIST.map(kind => numberControl(`${i}.${kind}`, view.weights[kind], WEIGHT_STEPS)),
+        { key: `${i}.remove`, element: view.remove },
+      ]),
+      { key: 'add', element: addButton },
+      { key: 'reset', element: resetButton },
+    ]
+  }
+
+  return { element, update: json => render(parseCarSettings(json)), controls }
 }

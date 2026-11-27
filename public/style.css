@@ -18,3 +18,8 @@ body {
 .controller-setup-open > * {
     visibility: hidden !important;
 }
+
+/* Room settings panel open: it covers the screen, so no gamepad box over it */
+.settings-open > .gamepad-indicator {
+    display: none !important;
+}

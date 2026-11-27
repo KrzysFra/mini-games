@@ -9,8 +9,8 @@ import { textStyle } from '@core/ui'
  * each a controller graphic whose shapes light up with the inputs of the pad in that slot. Only
  * the pads are shown here, not who plays with them. Holding A + X + L1 + R1 on a pad disconnects
  * it: it vacates its slot (`vacateSlot`), staying connected but slotless until it is released and
- * pressed again. Everyone holds Start + Select (Back) to leave; Escape also leaves (e.g. no pad
- * left to do it).
+ * pressed again. Everyone holds Start + Select (Back) to leave (no keyboard; with no pad in a slot,
+ * A on any pad takes one first).
  *
  * The scenes underneath keep running (rooms, simulations) but get no input while it is open, and
  * the HTML over the game (name input, settings panel) is hidden.
@@ -122,7 +122,6 @@ export class ControllerButtonIndicator extends Scene {
     this.add.text(halfW, height - 32, 'To leave this screen, all players need to press Start and Select',
       textStyle(30, '#9fb3bb')).setOrigin(0.5)
 
-    this.input.keyboard.on('keydown-ESC', () => this.close())
 
     // HTML over the game would show through; a focused text input would still take keys
     this.game.domContainer?.classList.add(DOM_OPEN_CLASS)
@@ -271,8 +270,21 @@ const syncPadButtons = (plugin: Input.Gamepad.GamepadPlugin | undefined, live: (
   }
 }
 
+/** Each says whether a pad's Y (by pad index) is in use elsewhere right now (e.g. a number field's +1). */
+const yClaims = new Set<(padIndex: number) => boolean>()
+
 /**
- * Add the scene to a game and open it whenever Y is pressed on any gamepad (and it isn't open).
+ * While `claims(padIndex)` is true, Y on that pad doesn't open the controller setup screen.
+ * Returns the release.
+ */
+export const claimPadY = (claims: (padIndex: number) => boolean) => {
+  yClaims.add(claims)
+  return () => { yClaims.delete(claims) }
+}
+
+/**
+ * Add the scene to a game and open it whenever Y is pressed on any gamepad (and it isn't open, and
+ * no `claimPadY` holds that pad's Y).
  * Gamepads are polled directly, as no particular scene's input is guaranteed to be running.
  */
 export const installControllerButtonIndicator = (game: Game) => {
@@ -284,7 +296,7 @@ export const installControllerButtonIndicator = (game: Game) => {
       let yPressed = false
       for (let i = 0; i < pads.length; i++) {
         const down = !!pads[i]?.connected && !!pads[i].buttons[PAD_Y]?.pressed
-        if (down && !yWasDown[i]) yPressed = true
+        if (down && !yWasDown[i] && ![...yClaims].some(claims => claims(i))) yPressed = true
         yWasDown[i] = down
       }
       if (yPressed && !game.scene.isActive(CONTROLLER_BUTTON_INDICATOR)) {

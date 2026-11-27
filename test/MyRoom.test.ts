@@ -110,6 +110,27 @@ describe("testing your Colyseus app", () => {
     assert.strictEqual(room2.state.players.size, 1, "not while playing");
   });
 
+  it("removes a local player on removeLocalPlayer, renaming the rest, but never the connection's last", async () => {
+    const room = await colyseus.createRoom<GameSelectionRoomState>("my_room", {});
+    const client1 = await colyseus.connectTo(room, { name: "Kris", localPlayers: [0, 2] });
+    const id = (slot: number) => localPlayerId(client1.sessionId, slot);
+
+    client1.send("setReady", { slot: 0, ready: true });
+    await room.waitForNextMessage();
+    client1.send("removeLocalPlayer", { slot: 2 });
+    await room.waitForNextMessage();
+    assert.deepStrictEqual([...room.state.players.keys()], [id(0)]);
+    assert.strictEqual(room.state.players.get(id(0)).name, "Kris", "alone again: no number");
+    assert.strictEqual(room.metadata.players, 1);
+    assert.strictEqual(room.state.phase, "playing", "the one not ready left: everyone left is ready");
+
+    const room2 = await colyseus.createRoom<GameSelectionRoomState>("my_room", {});
+    const client2 = await colyseus.connectTo(room2, { name: "Kris" });
+    client2.send("removeLocalPlayer", { slot: 0 });
+    await room2.waitForNextMessage();
+    assert.ok(room2.state.players.get(client2.sessionId), "the last player stays");
+  });
+
   it("toggles each local player's ready flag; the game starts once all are ready", async () => {
     const room = await colyseus.createRoom<GameSelectionRoomState>("my_room", {});
     const client1 = await colyseus.connectTo(room, { name: "Tester", localPlayers: 2 });

@@ -41,7 +41,7 @@ src/client/sandbox/    experiments & prototypes (examples/, pill-move/) — not 
 src/client/game/scenes Lobby.ts (startup scene: connects to the `lobby` room, name input, live room list,
                        create/join), GameSelectionRoom.ts (after entering a room, gamepad-driven: game card, 8 player bars
                        with ready state and A/B hints on ours — all rendered from the room state; the creator's
-                       gear (or Start) → SettingsPanel.ts, an HTML panel with the selected game's settings editor)
+                       gear (or Start) → SettingsPanel.ts, a full-screen HTML panel with the selected game's settings editor)
 src/client/games/      mini-game scenes: registry.ts (`MINI_GAMES` id → scene key + lazy `import()`),
                        MiniGameScene.ts (base: room handlers, back to selection/lobby),
                        settings.ts (`MINI_GAMES` id → room settings editor; none = "No settings available"),
@@ -125,7 +125,7 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   the Lobby leaves `lobby` and starts `GameSelectionRoom`. `GameSelectionRoom` (server) rejects joins without a valid name
   and puts a display `title` ("<name>'s room") in its metadata — the listing's `name` is the room type.
 - **Local players** (couch multiplayer, up to `MAX_LOCAL_PLAYERS` = 4 per tab, XInput's limit): only gamepads,
-  the keyboard never controls a player. A tab has 4 **controller slots** (0-based in code, shown 1..4;
+  the keyboard never controls a player. **No mouse or keyboard input at all**, except in the HTML text fields (the Lobby name input, `TextKeyboard`'s field): Phaser's keyboard / mouse / touch input is off (`main.ts`), `createButton` / `createHtmlButton` are gamepad only (`pressButton` / `pressHtmlButton`; HTML buttons have no pointer events). A tab has 4 **controller slots** (0-based in code, shown 1..4;
   `core/local-players.ts`): a connected pad without a slot takes the lowest free slot when A is
   pressed on it (only A; that press does nothing else), a pad that disconnects frees its slot; nothing remembers
   devices (`reconcilePads`, every `POST_STEP`, after the scenes saw the pad slotless; `trackLocalPads` in
@@ -140,7 +140,7 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   fills that slot. Player ids are `localPlayerId(sessionId, slot)` (`shared/local-players.ts`; slot 0 = the plain
   sessionId, others `"<sessionId>:<slot>"`); `players`, `cars`, winners etc. are keyed by player id, and
   `Player.owner`/`slot` say which connection and slot. Our other slots with a pad join in the game selection room: their empty
-  bars say "Press A to join", A sends `addLocalPlayer`. B in the Lobby does nothing. Our players whose slot has no pad show "No controller" on their GameSelectionRoom bar, and the
+  bars say "Press A to join", A sends `addLocalPlayer`. B in the Lobby does nothing. In the game selection room, our players whose slot has no pad (disconnected or vacated) are removed (`removeLocalPlayer`; A joins again), except the connection's last player, which stays and shows "No controller" on its bar; elsewhere (in a game) they stay, and the
   gamepad box shows its count + "!" in red. Seats are players: the server rejects a join that
   doesn't fit (`players + localPlayers > MAX_PLAYERS_PER_ROOM`), locks the room when full (`updateCapacity`;
   not in the sandbox) and lists `metadata.players`. Gamepads are enabled game-wide (`input: { gamepad: true }`
@@ -150,12 +150,12 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   with a "connect a gamepad and press A" overlay (blocks clicks; the box stays on top). Y on any pad (polled from `navigator.getGamepads()`
   each game step, `installControllerButtonIndicator` in `main.ts`) opens `scenes/ControllerButtonIndicator.ts`
   on top of whatever runs: 4 quarters (controller slots = Gamepad 1..4; pads only, no players), a controller graphic each
-  lighting up the inputs of the pad in it, "Disconnect: A, X, L1, R1" (held together: `vacateSlot`); every slot's pad holding Start + Back (or Escape) closes it. While open, the other scenes keep running with their
+  lighting up the inputs of the pad in it, "Disconnect: A, X, L1, R1" (held together: `vacateSlot`); every slot's pad holding Start + Back closes it. While open, the other scenes keep running with their
   input off (`scene.input.enabled` / `keyboard.enabled`, re-applied every frame; pad buttons are synced
   without events on the way back so the held Start/Back don't fire), and the `controller-setup-open` class
   on the DOM container hides the HTML over the game, the gamepad box included (`style.css`). The car game drives with no input then.
 - **Menu navigation** (`core/menu-nav.ts`): the Lobby makes a `MenuNav` and give it
-  `NavItem`s (key, layout center, `setFocused`, optional `activate(pad)` / `horizontal(dir)` / `onFocus`),
+  `NavItem`s (key, layout center, `setFocused`, optional `activate(pad)` / `button(index, pad)` (other buttons) / `horizontal(dir)` / `onFocus`),
   again whenever they're rebuilt (the highlight stays on the same key). The pads it accepts (Lobby: only
   Gamepad 1 = slot 0) move one shared highlight with D-pad / left stick to the nearest item that way (held = repeats), A activates; hidden until a pad is first used
   (`revealed` option: shown from the start). `enabled = false` pauses a nav while another is on top; `destroy()` ends one early.
@@ -164,25 +164,30 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   (`TextKeyboard`): an HTML overlay with an on-screen QWERTY keyboard (digits, letters, Shift: off → next letter →
   caps lock, Space, ⌫, Done) and its own revealed `MenuNav` (the Lobby's is disabled meanwhile); A presses a key,
   B deletes, X cycles Shift, Start/Back/Done close it. Its text field keeps the focus, so the physical keyboard
-  (Enter/Escape close) and mouse work too; edits go through `Lobby.onNameInput`. Y opens the
+  (Enter/Escape close) and mouse work in it too; edits go through `Lobby.onNameInput`. Y opens the
   controller setup screen from every pad, slot or not.
 - **Game selection controls** (no buttons): A on a local player's pad toggles their ready (A on
-  our slot that isn't in the room yet: it joins); B lights on our
-  players' bars while held, and once every one of our players with a connected pad holds it at once, the
-  connection leaves (Escape on the keyboard also leaves). The room's creator (`state.creator`, its first
+  our slot that isn't in the room yet: it joins); B on Gamepad 1 leaves the room (the connection, all its players), B on Gamepad 2..4 removes that player again (`removeLocalPlayer`; the connection's last one: leaves the room); B lights on our
+  players' bars while held. The room's creator (`state.creator`, its first
   joiner; none in the sandbox) picks the game with left / right (D-pad or stick, once per push) on the pad
-  of its first (lowest slot) player and opens / closes the settings with its Start (or the gear, creator only).
+  of its first (lowest slot) player and opens / closes the settings with its Start (the gear icon, shown to the creator only, is just a hint).
   When the creator leaves for good (on purpose, or its reconnection window ran out), the server
   `disconnect()`s the room; the others land in the Lobby with "The room was closed" (`notice`).
 - Game selection room messages: `setReady` (`{ slot, ready }`, or a boolean for slot 0) , `selectGame`
-  (a `MINI_GAMES` id; the creator only; switching resets everyone's `ready`) and `addLocalPlayer` (`{ slot }`:
-  another of the connection's slots joins, not ready; ignored if already in or no free seat). All only apply while `phase`
+  (a `MINI_GAMES` id; the creator only; switching resets everyone's `ready`), `addLocalPlayer` (`{ slot }`:
+  another of the connection's slots joins, not ready; ignored if already in or no free seat) and `removeLocalPlayer` (`{ slot }`: that player leaves, the others are renamed; ignored for the connection's last player). All only apply while `phase`
   is `"selection"`.
 - Room settings (the creator's gear / Start; `setGameSettings` is creator only): `state.gameSettings` maps a `MINI_GAMES` id → its settings as JSON
   (missing = the game's defaults). `setGameSettings` (`{ game, settings }`, `settings: null` = defaults;
   `"selection"` only) sanitizes via `shared/game-settings.ts` (ignored if invalid or the game has none) and
   resets everyone's `ready`. A game gets settings with a sanitizer there plus an editor in
-  `client/games/settings.ts`. car-roquelike: `{ obstacleWeights }` (`games/car-roquelike/settings.ts`,
+  `client/games/settings.ts`, which lists its gamepad `controls()` (buttons; number fields with a large / small
+  step; drawn boxes, not `<input>`s, so gamepad only). The panel (full screen; the `settings-open` class on the DOM
+  container hides the gamepad box meanwhile, `style.css`) navigates them and ✕ with its own revealed `MenuNav` on the creator's pad (whose other
+  game selection actions pause meanwhile, except Start = close): A clicks a button; on a number field Y / B add the
+  large / small step, A / X subtract them, with a button hint floating by the field (and `claimPadY` keeps Y from
+  opening the controller setup screen); elsewhere B / Back close it. car-roquelike's steps: distance 1000 / 100,
+  weights 1 / 0.1. car-roquelike: `{ obstacleWeights }` (`games/car-roquelike/settings.ts`,
   the `OBSTACLE_WEIGHTS` format, the default); the sim reads it at game start into `CarWorld.obstacleWeights`
   (`obstacleWeightSteps`), and the HUD bar follows it (`obstacleWeightStepsFor`).
 - Room `phase`: `"selection"` → `"playing"` once every player is ready (checked on `setReady` and on leave).

@@ -11,6 +11,8 @@ export interface NavItem {
   setFocused(focused: boolean): void
   /** A on the highlighted item; `pad` = the gamepad that pressed it. */
   activate?(pad: Input.Gamepad.Gamepad): void
+  /** Any other button (not A, not the D-pad) pressed while the item is highlighted. */
+  button?(index: number, pad: Input.Gamepad.Gamepad): void
   /** Left / right on the item is its own (e.g. cycling a value) instead of moving the highlight. */
   horizontal?(direction: -1 | 1): void
   /** The highlight just moved onto it (e.g. scroll it into view). */
@@ -64,7 +66,11 @@ export class MenuNav {
     { revealed = false } = {}) {
     this.visible = revealed
     const onDown = (pad: Input.Gamepad.Gamepad, button: Input.Gamepad.Button) => {
-      if (this.enabled && button.index === PAD_A && this.acceptsPad(pad)) this.onA(pad)
+      if (!this.enabled || !this.acceptsPad(pad)) return
+      if (button.index === PAD_A) this.onA(pad)
+      else if (this.visible && !DPAD.some(([, index]) => index === button.index)) {
+        this.focused()?.button?.(button.index, pad)
+      }
     }
     const onUpdate = (time: number) => this.update(time)
     scene.input.gamepad?.on('down', onDown)

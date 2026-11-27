@@ -136,7 +136,27 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
       this.updateCapacity()
     },
 
-    escape: (client: Client, message: unknown) => {
+    /**
+     * One of the connection's players leaves (`{ slot }`; its controller slot lost its pad in game
+     * selection; A on a pad in it joins again). Ignored outside `"selection"` and for the
+     * connection's last player (it stays, with no pad). The connection's other players are renamed.
+     */
+    removeLocalPlayer: (client: Client, message: unknown) => {
+      if (this.state.phase !== "selection") { return }
+      const slot = messageSlot(message)
+      const id = localPlayerId(client.sessionId, slot)
+      if (!this.state.players.has(id)) { return }
+      const own = [...this.state.players.values()].filter(p => p.owner === client.sessionId).length
+      if (own <= 1) { return }
+      this.state.players.delete(id)
+      this.nameConnectionPlayers(client.sessionId)
+      console.log(client.sessionId, "removed local player", slot + 1)
+      this.updateCapacity()
+      // The only player who wasn't ready may just have left
+      this.startIfAllReady()
+    },
+
+    escape:(client: Client, message: unknown) => {
       if (this.state.phase !== "playing") { return }
       const id = localPlayerId(client.sessionId, messageSlot(message))
       const player = this.state.players.get(id)

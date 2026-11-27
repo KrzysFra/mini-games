@@ -3,7 +3,7 @@ import type { Room } from '@colyseus/sdk';
 import { MAX_PLAYERS_PER_ROOM } from '@shared/constants';
 import { MINI_GAMES, miniGameIndex } from '@shared/games';
 import { localPlayerId, MAX_LOCAL_PLAYERS } from '@shared/local-players';
-import { padIndexOfSlot, PAD_A, PAD_START, padOfSlot, slotOfPad } from '@core/local-players';
+import { padIndexOfSlot, PAD_A, PAD_B, PAD_START, padOfSlot, slotOfPad } from '@core/local-players';
 import { currentRoom, leaveCurrentRoom } from '@core/session';
 import { PAD } from '@core/pad-glyphs';
 import { createButton, createPadGlyph, setPadGlyphLit, textStyle, titleStyle } from '@core/ui';
@@ -38,7 +38,7 @@ interface Slot {
   /** Our own players' button hints: A = ready, B = leave (lit while held). */
   readyGlyph: GameObjects.Text;
   leaveGlyph: GameObjects.Text;
-  /** In place of the hints while that player's pad is disconnected. */
+  /** In place of the hints while that player's slot has no pad (only our last player stays in without one). */
   padMissing: GameObjects.Text;
   /** The local slot of ours this bar shows (-1 = someone else's or empty). */
   localSlot: number;
@@ -46,22 +46,20 @@ interface Slot {
   empty: boolean;
 }
 
-const STATUS_Y = 190;
+/** Distance to the screen edges of the gear button and the player bar grid. */
+const SCREEN_MARGIN = 40;
 
-const SELECTION_Y = 360;
 const SELECTION_WIDTH = 1000;
 const SELECTION_HEIGHT = 200;
 
+/** The player bars fill the screen width (less `SCREEN_MARGIN`) and end `SCREEN_MARGIN` above its bottom. */
 const SLOT_COLUMNS = 2;
-const SLOT_WIDTH = 700;
-const SLOT_HEIGHT = 90;
+const SLOT_HEIGHT = 135;
 const SLOT_GAP_X = 40;
 const SLOT_GAP_Y = 20;
-const SLOTS_TOP = 510;
-const HELP_Y = 1035;
 
 const GEAR_BUTTON_SIZE = 90;
-const GEAR_BUTTON_MARGIN = 40;
+const GEAR_BUTTON_MARGIN = SCREEN_MARGIN;
 const GEAR_TEETH = 8;
 const GEAR_OUTER_RADIUS = 30;
 const GEAR_ROOT_RADIUS = 22;
@@ -81,8 +79,8 @@ const COLOR_NOT_READY = 0x5a5f61;
 
 /**
  * The room players are in after creating or joining one from the Lobby, run with gamepads: each
- * of our local players presses A on their pad to toggle their ready, and all of them hold B
- * together to leave the room (Escape on the keyboard also leaves). The room's creator picks the
+ * of our local players presses A on their pad to toggle their ready; B on Gamepad 1 leaves the room,
+ * B on Gamepad 2..4 just that player. The room's creator picks the
  * game with left / right on their first pad and opens the settings with its Start (or the gear);
  * when the creator leaves, the room closes for everyone.
  */
@@ -92,7 +90,6 @@ export class GameSelectionRoom extends Scene {
   gameTitle: GameObjects.Text;
   gameDescription: GameObjects.Text;
   gameCounter: GameObjects.Text;
-  helpText: GameObjects.Text;
   gearButton: GameObjects.Container;
   slots: Slot[] = [];
   /** The selected game's settings, while open (Start on the creator's pad, or the gear). */
@@ -105,6 +102,8 @@ export class GameSelectionRoom extends Scene {
   leaving = false;
   /** The creator's stick was pushed left / right last frame (it changes the game once per push). */
   stickDirection = 0;
+  /** Our slots whose player we asked the server to remove (sent once, until it's gone from the state). */
+  removingSlots = new Set<number>();
   /** Detaches this scene from the room events (the room outlives the scene). */
   removeRoomHandlers: () => void;
 
@@ -139,24 +138,24 @@ export class GameSelectionRoom extends Scene {
     this.leaving = false;
     this.stickDirection = 0;
     this.slots = [];
+    this.removingSlots.clear();
 
     const { width } = this.scale;
     const centerX = width / 2;
 
-    this.add.text(centerX, 90, 'Game Selection', titleStyle).setOrigin(0.5);
-    this.statusText = this.add.text(centerX, STATUS_Y, '', textStyle(26, '#d9776c')).setOrigin(0.5);
+    const title = this.add.text(centerX, 90, 'Game Selection', titleStyle).setOrigin(0.5);
     this.createGearButton(width - GEAR_BUTTON_MARGIN - GEAR_BUTTON_SIZE / 2, GEAR_BUTTON_MARGIN + GEAR_BUTTON_SIZE / 2);
 
-    this.createGameSelection(centerX);
-    this.createSlots(centerX);
-    this.helpText = this.add.text(centerX, HELP_Y, '', textStyle(26, '#9fb3bb')).setOrigin(0.5);
+    // The game card is centered between the title and the player bars; the status in the gap above it
+    const titleBottom = title.getBounds().bottom;
+    const slotsTop = this.createSlots();
+    const cardY = (titleBottom + slotsTop) / 2;
+    this.createGameSelection(centerX, cardY);
+    const statusY = (titleBottom + cardY - SELECTION_HEIGHT / 2) / 2;
+    this.statusText = this.add.text(centerX, statusY, '', textStyle(26, '#d9776c')).setOrigin(0.5);
 
     this.input.gamepad?.on('down', (pad: Input.Gamepad.Gamepad, button: Input.Gamepad.Button) =>
       this.onPadButton(pad, button.index));
-    this.input.keyboard.on('keydown-ESC', () => {
-      // (Escape closes the settings panel itself)
-      if (!this.settingsPanel) this.leaveRoom();
-    });
 
     // Room events; the room outlives this scene, so the handlers are removed again on the way out
     const onStateChange = () => this.render();
@@ -190,24 +189,36 @@ export class GameSelectionRoom extends Scene {
   }
 
   update() {
+    this.removePadlessPlayers();
     this.updateLocalHints();
     // Input off: the controller setup screen is open (pad values are stale)
     if (this.leaving || !this.input.enabled) return;
     this.updateCreatorStick();
-    this.updateLeaveHold();
+    this.updateLeaveGlyphs();
   }
 
   /**
    * A on the pad in one of our controller slots: that player's ready, or, if the slot has no player
-   * in the room yet, it joins. The creator's first player's pad: left / right = game, Start = settings.
+   * in the room yet, it joins. B on Gamepad 1: we leave the room (all our players). B on Gamepad
+   * 2..4: that player leaves the room again, or, if it's our last one, we leave the room. The
+   * creator's first player's pad: left / right = game, Start = settings; while the settings are
+   * open, that pad drives them (`SettingsPanel`) and only its Start does anything here.
    */
   private onPadButton(pad: Input.Gamepad.Gamepad, index: number) {
     if (this.leaving) return;
+    if (this.settingsPanel && this.isCreatorPad(pad) && index !== PAD_START) return;
     if (index === PAD_A) {
       const slot = slotOfPad(this.input.gamepad, pad);
       if (slot < 0) return;
       if (this.ourSlots().includes(slot)) this.toggleReady(slot);
       else this.joinSlot(slot);
+      return;
+    }
+    if (index === PAD_B) {
+      const slot = slotOfPad(this.input.gamepad, pad);
+      if (slot < 0 || this.settingsPanel) return;
+      if (slot === 0) this.leaveRoom();
+      else this.removeSlot(slot);
       return;
     }
     if (!this.isCreatorPad(pad)) return;
@@ -247,43 +258,74 @@ export class GameSelectionRoom extends Scene {
     this.room.send('addLocalPlayer', { slot });
   }
 
+  /**
+   * One of our players leaves the room (selection only; once per slot until it's gone from the
+   * state). Our last player can't be removed (the server would ignore it): we leave the room instead.
+   */
+  private removeSlot(slot: number) {
+    if (this.state?.phase !== 'selection' || this.dropped || this.removingSlots.has(slot)) return;
+    const ours = this.ourSlots();
+    if (!ours.includes(slot)) return;
+    if (ours.length - this.removingSlots.size <= 1) {
+      this.leaveRoom();
+      return;
+    }
+    this.removingSlots.add(slot);
+    this.room.send('removeLocalPlayer', { slot });
+  }
+
   /** The creator's left stick changes the game too, once per push. */
   private updateCreatorStick() {
     const pad = this.creatorPad();
     const x = pad?.axes[0]?.value ?? 0;
     const direction = x > STICK_THRESHOLD ? 1 : x < -STICK_THRESHOLD ? -1 : 0;
-    if (direction !== this.stickDirection && direction !== 0) this.onCycleGame(direction);
+    // (The open settings panel navigates with the stick)
+    if (direction !== this.stickDirection && direction !== 0 && !this.settingsPanel) this.onCycleGame(direction);
     this.stickDirection = direction;
   }
 
-  /**
-   * B lights up on each of our players' bars while held; once every one of our players with a
-   * pad holds it at the same time, we leave the room (all our local players go together).
-   */
-  private updateLeaveHold() {
-    let withPad = 0;
-    let holding = 0;
+  /** B lights up on each of our players' bars while held (the press itself: `onPadButton`). */
+  private updateLeaveGlyphs() {
     for (const slot of this.slots) {
       if (slot.localSlot < 0) continue;
       const pad = padOfSlot(this.input.gamepad, slot.localSlot);
-      const held = !this.settingsPanel && !!pad?.B;
-      setPadGlyphLit(slot.leaveGlyph, held);
-      if (pad) withPad++;
-      if (held) holding++;
+      setPadGlyphLit(slot.leaveGlyph, !this.settingsPanel && !!pad?.B);
     }
-    if (withPad > 0 && holding === withPad) this.leaveRoom();
+  }
+
+  /**
+   * Per frame: each of our players whose controller slot has no pad (it disconnected, or was
+   * vacated in the controller setup screen) leaves the room; A on a pad in that slot joins again.
+   * Our last player always stays (with "No controller"): when every one of ours lost its pad, the
+   * lowest slot's. Checked by slot, not by Phaser pad (which may not be there yet when the scene starts).
+   */
+  private removePadlessPlayers() {
+    if (this.state?.phase !== 'selection' || this.dropped || this.leaving) return;
+    const ours = this.ourSlots();
+    for (const slot of this.removingSlots) {
+      if (!ours.includes(slot)) this.removingSlots.delete(slot);
+    }
+    let staying = ours.length - this.removingSlots.size;
+    // Highest slot first, so the lowest is the one kept
+    for (const slot of [...ours].reverse()) {
+      if (staying <= 1) return;
+      if (padIndexOfSlot(slot) !== null || this.removingSlots.has(slot)) continue;
+      this.removingSlots.add(slot);
+      staying--;
+      this.room.send('removeLocalPlayer', { slot });
+    }
   }
 
   /**
    * Per frame, as pads come and go without a state patch. Our players' bars: the A / B hints, or
-   * "No controller" while their controller slot has no pad. Empty bars: "Press A to join", one for
-   * each of our slots with a pad that isn't in the room yet.
+   * "No controller" while their slot has no pad. Empty bars: "Press A to join", one for each of our
+   * slots with a pad that isn't in the room yet.
    */
   private updateLocalHints() {
     let joinHints = this.state?.phase === 'selection' ? this.joinableSlots().length : 0;
     for (const slot of this.slots) {
       const isMe = slot.localSlot >= 0;
-      const missing = isMe && !padOfSlot(this.input.gamepad, slot.localSlot);
+      const missing = isMe && padIndexOfSlot(slot.localSlot) === null;
       slot.readyGlyph.setVisible(isMe && !missing);
       slot.leaveGlyph.setVisible(isMe && !missing);
       slot.padMissing.setVisible(missing);
@@ -294,12 +336,12 @@ export class GameSelectionRoom extends Scene {
   }
 
   /** The selected game's card: title, description, and where it is in `MINI_GAMES`. */
-  private createGameSelection(centerX: number) {
-    this.add.rectangle(centerX, SELECTION_Y, SELECTION_WIDTH, SELECTION_HEIGHT, COLOR_PANEL)
+  private createGameSelection(centerX: number, centerY: number) {
+    this.add.rectangle(centerX, centerY, SELECTION_WIDTH, SELECTION_HEIGHT, COLOR_PANEL)
       .setStrokeStyle(3, 0x000000);
-    this.gameTitle = this.add.text(centerX, SELECTION_Y - 40, '', textStyle(48)).setOrigin(0.5);
-    this.gameDescription = this.add.text(centerX, SELECTION_Y + 25, '', textStyle(28, '#9fb3bb')).setOrigin(0.5);
-    this.gameCounter = this.add.text(centerX, SELECTION_Y + 70, '', textStyle(22, '#9fb3bb')).setOrigin(0.5);
+    this.gameTitle = this.add.text(centerX, centerY - 40, '', textStyle(48)).setOrigin(0.5);
+    this.gameDescription = this.add.text(centerX, centerY + 25, '', textStyle(28, '#9fb3bb')).setOrigin(0.5);
+    this.gameCounter = this.add.text(centerX, centerY + 70, '', textStyle(22, '#9fb3bb')).setOrigin(0.5);
   }
 
   /** Top right, for the creator only: a gear that opens the selected game's room settings (or Start). */
@@ -330,9 +372,10 @@ export class GameSelectionRoom extends Scene {
       return;
     }
     if (!this.isCreator) return;
-    this.settingsPanel = new SettingsPanel(this.game.domContainer,
+    this.settingsPanel = new SettingsPanel(this,
       (game, settings) => { if (!this.dropped) this.room.send('setGameSettings', { game, settings }); },
-      () => this.closeSettings());
+      () => this.closeSettings(),
+      pad => this.isCreatorPad(pad));
     this.updateSettings();
   }
 
@@ -349,30 +392,34 @@ export class GameSelectionRoom extends Scene {
     this.settingsPanel.update(game.id, game.title, state.gameSettings?.get(game.id));
   }
 
-  /** `MAX_PLAYERS_PER_ROOM` bars, filled row by row in join order. */
-  private createSlots(centerX: number) {
-    const gridWidth = SLOT_COLUMNS * SLOT_WIDTH + (SLOT_COLUMNS - 1) * SLOT_GAP_X;
-    const left = centerX - gridWidth / 2;
+  /** `MAX_PLAYERS_PER_ROOM` bars, filled row by row in join order; returns the grid's top. */
+  private createSlots(): number {
+    const { width, height } = this.scale;
+    const left = SCREEN_MARGIN;
+    const slotWidth = (width - 2 * SCREEN_MARGIN - (SLOT_COLUMNS - 1) * SLOT_GAP_X) / SLOT_COLUMNS;
+    const rows = Math.ceil(MAX_PLAYERS_PER_ROOM / SLOT_COLUMNS);
+    const slotsTop = height - SCREEN_MARGIN - rows * SLOT_HEIGHT - (rows - 1) * SLOT_GAP_Y;
 
     for (let i = 0; i < MAX_PLAYERS_PER_ROOM; i++) {
       const column = i % SLOT_COLUMNS;
       const row = Math.floor(i / SLOT_COLUMNS);
-      const x = left + column * (SLOT_WIDTH + SLOT_GAP_X);
-      const midY = SLOTS_TOP + row * (SLOT_HEIGHT + SLOT_GAP_Y) + SLOT_HEIGHT / 2;
+      const x = left + column * (slotWidth + SLOT_GAP_X);
+      const midY = slotsTop + row * (SLOT_HEIGHT + SLOT_GAP_Y) + SLOT_HEIGHT / 2;
 
       this.slots.push({
-        bg: this.add.rectangle(x, midY, SLOT_WIDTH, SLOT_HEIGHT, COLOR_SLOT_EMPTY).setOrigin(0, 0.5),
+        bg: this.add.rectangle(x, midY, slotWidth, SLOT_HEIGHT, COLOR_SLOT_EMPTY).setOrigin(0, 0.5),
         name: this.add.text(x + 30, midY, '', textStyle(34)).setOrigin(0, 0.5),
-        readyLabel: this.add.text(x + SLOT_WIDTH - 75, midY, '', textStyle(26)).setOrigin(1, 0.5),
-        readyDot: this.add.circle(x + SLOT_WIDTH - 45, midY, 16, COLOR_NOT_READY).setStrokeStyle(3, 0x000000),
-        leaveGlyph: this.add.existing(createPadGlyph(this, x + SLOT_WIDTH - 265, midY, 'B')),
-        readyGlyph: this.add.existing(createPadGlyph(this, x + SLOT_WIDTH - 215, midY, 'A')),
-        padMissing: this.add.text(x + SLOT_WIDTH - 190, midY, 'No controller', textStyle(24, '#d9776c'))
+        readyLabel: this.add.text(x + slotWidth - 75, midY, '', textStyle(26)).setOrigin(1, 0.5),
+        readyDot: this.add.circle(x + slotWidth - 45, midY, 16, COLOR_NOT_READY).setStrokeStyle(3, 0x000000),
+        leaveGlyph: this.add.existing(createPadGlyph(this, x + slotWidth - 265, midY, 'B')),
+        readyGlyph: this.add.existing(createPadGlyph(this, x + slotWidth - 215, midY, 'A')),
+        padMissing: this.add.text(x + slotWidth - 190, midY, 'No controller', textStyle(24, '#d9776c'))
           .setOrigin(1, 0.5).setVisible(false),
         localSlot: -1,
         empty: true,
       });
     }
+    return slotsTop;
   }
 
   /** Bring everything in line with the room state (called on every state patch). */
@@ -415,11 +462,6 @@ export class GameSelectionRoom extends Scene {
       setPadGlyphLit(slot.readyGlyph, !!player?.ready);
     });
     this.updateLocalHints();
-
-    const leave = this.ourSlots().length > 1 ? `${PAD.B} (all your players together): leave` : `${PAD.B}: leave`;
-    this.helpText.setText(creator
-      ? `${PAD.A}: ready / join  ·  ${leave}  ·  ◀ ▶: change game  ·  Start: settings`
-      : `${PAD.A}: ready / join  ·  ${leave}`);
 
     this.updateSettings();
   }

@@ -60,7 +60,7 @@ export interface TextKeyboardOptions {
  * An on-screen QWERTY keyboard for typing text with a gamepad, as an HTML overlay in the scene's
  * DOM container (game-sized, CSS-scaled with the canvas). D-pad / left stick move the highlight
  * (`MenuNav`), A presses the key, B deletes, X cycles Shift, Start / Back close it. Its text field
- * keeps the focus, so the physical keyboard (and mouse clicks on the keys) work alongside; Enter /
+ * keeps the focus, so the physical keyboard and mouse work on it alongside (only there: the keys are gamepad only); Enter /
  * Escape close it. Disable the scene's own `MenuNav` while it's open (it has its own).
  */
 export class TextKeyboard {
@@ -90,9 +90,8 @@ export class TextKeyboard {
       pointerEvents: 'auto', // the DOM container itself ignores pointer events
     })
     this.overlay.addEventListener('pointerdown', e => {
-      if (e.target === this.overlay) this.close()
-      // Keep the focus in the text field (physical keyboard, caret)
-      else if (e.target !== this.field) e.preventDefault()
+      // Clicks elsewhere (they do nothing: gamepad only) keep the focus in the text field
+      if (e.target !== this.field) e.preventDefault()
     })
 
     const panel = document.createElement('div')
@@ -193,10 +192,9 @@ export class TextKeyboard {
       color: '#ffffff',
       background: special ? COLOR_KEY_SPECIAL : COLOR_KEY,
       border: '5px solid #000000',
-      cursor: 'pointer',
+      pointerEvents: 'none', // gamepad only (the text field keeps the mouse and keyboard)
     })
     if (def.key === SPECIAL.done) button.style.background = COLOR_KEY_ACTIVE
-    button.addEventListener('click', () => this.press(def.key))
     return button
   }
 

@@ -53,7 +53,6 @@ const ROW_HEIGHT = 70
 const COL_NAME = 40
 const COL_PLAYERS = 760
 const COL_ID = 960
-const SCROLL_SPEED = 0.6
 const SCROLLBAR_WIDTH = 12
 const HEADER_Y = 190
 const NAME_INPUT_WIDTH = 420
@@ -154,22 +153,12 @@ export class Lobby extends Scene {
       .setOrigin(0)
     this.scrollThumb = this.add.rectangle(trackX, LIST_TOP, SCROLLBAR_WIDTH, this.listHeight, COLOR_SCROLL_THUMB)
       .setOrigin(0)
-      .setInteractive({ draggable: true, useHandCursor: true })
-    this.scrollThumb.on('drag', (_pointer: unknown, _dragX: number, dragY: number) => {
-      const travel = this.listHeight - this.scrollThumb.height
-      const t = travel > 0 ? (dragY - LIST_TOP) / travel : 0
-      this.setScroll(t * this.maxScroll())
-    })
 
     // The list and the camera that shows it
     this.list = this.add.container(LIST_WORLD_X, 0)
     this.cameras.main.ignore(this.list)
     this.listCam = this.cameras.add(panelLeft, LIST_TOP, PANEL_WIDTH, this.listHeight)
     this.listCam.ignore(this.children.list.filter(obj => obj !== this.list))
-
-    this.input.on('wheel', (_pointer: unknown, _objects: unknown, _dx: number, dy: number) => {
-      this.setScroll(this.scrollY + dy * SCROLL_SPEED)
-    })
 
     this.renderList()
 
@@ -343,9 +332,6 @@ export class Lobby extends Scene {
     this.events.once('destroy', () => input.remove())
     this.nameInput = input
     this.updateNameBlink()
-
-    // Phaser prevents default on canvas pointerdown, which would keep the input focused
-    this.input.on('pointerdown', () => input.blur())
   }
 
   /** The name was edited (in the input, or on the on-screen keyboard). */
@@ -482,7 +468,6 @@ export class Lobby extends Scene {
     const thumbHeight = Math.max(40, this.listHeight * this.listHeight / content)
     const t = this.scrollY / this.maxScroll()
     this.scrollThumb.setSize(SCROLLBAR_WIDTH, thumbHeight)
-    this.scrollThumb.input.hitArea.setSize(SCROLLBAR_WIDTH, thumbHeight)
     this.scrollThumb.y = LIST_TOP + t * (this.listHeight - thumbHeight)
   }
 

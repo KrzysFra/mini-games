@@ -26,8 +26,8 @@ const startGame = (config: Types.Core.GameConfig) => {
     scale: { mode: Scale.FIT, autoCenter: Scale.CENTER_BOTH },
     type: AUTO,
     backgroundColor: '#30373a',
-    // Every scene can read gamepads (local players claim theirs in the Lobby)
-    input: { gamepad: true },
+    // Gamepads only: no mouse or keyboard input anywhere (the name text field is plain HTML and keeps both)
+    input: { gamepad: true, keyboard: false, mouse: false, touch: false },
   })
   attachGamepadIndicator(currentGame)
   installControllerButtonIndicator(currentGame)
