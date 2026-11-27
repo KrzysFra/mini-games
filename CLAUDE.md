@@ -46,19 +46,29 @@ src/client/games/      mini-game scenes: registry.ts (`MINI_GAMES` id → scene 
                        MiniGameScene.ts (base: room handlers, back to selection/lobby),
                        settings.ts (`MINI_GAMES` id → room settings editor; none = "No settings available"),
                        placeholder/PlaceholderGame.ts (one dot per player, any key → random color),
+                       cars/ (client code every car game shares: carShape.ts (car sprite, `CAR_COLORS` by seat),
+                       ground.ts (dirt texture, road colors/lines), playerInput.ts (slot pads → `GameInput`),
+                       prediction.ts (per-seat pose fields, local/remote car inputs for `predict.sim`)),
                        car-roquelike/ (see car-roquelike in Notes: CarRoquelikeGame.ts (the scene), RoadView.ts
-                       (dirt + road pieces), DestructionView.ts (void + crumbling edge), playerInput.ts
-                       (slot pads → `GameInput`), CpuDrivers.ts, SettingsEditor.ts (obstacle weights table))
+                       (dirt + road pieces), DestructionView.ts (void + crumbling edge),
+                       CpuDrivers.ts, SettingsEditor.ts (obstacle weights table)),
+                       car-arena-race/ (CarArenaRaceGame.ts, crossroads.ts (static ground))
 src/server/games/      server side of mini-games that simulate: registry.ts (`MINI_GAMES` id → `ServerMiniGame`
-                       factory), types.ts, car-roquelike/CarRoquelikeSim.ts (authoritative matter world)
-src/shared/games/      per-game shared code: car-roquelike/ (constants, controls.ts (input → `CarControls`),
-                       physics.ts (the `matter-js` world), handling.ts (axle-model tyre forces, `driveCar`),
-                       map.ts, destruction.ts, road.ts, obstacles.ts (obstacle cars: kinds, spawn rolls, driving))
+                       factory), types.ts, cars/playerCars.ts (`takeCarInputs`: one input per connection →
+                       each player's car; `freeSeat`), car-roquelike/CarRoquelikeSim.ts (authoritative matter
+                       world), car-arena-race/CarArenaRaceSim.ts
+src/shared/games/      per-game shared code. cars/ = what every car game shares: constants.ts (car size, top
+                       speed, physics step, handling tuning, `DIRT_SPEED_FACTOR`), controls.ts (input →
+                       `CarControls`), handling.ts (axle-model tyre forces, `driveCar`), world.ts (`CarPhysics`:
+                       engine + player car bodies, `CarSnapshot`, `placeCar`, `stepCarPhysics(…, topSpeedAt)`).
+                       car-roquelike/ (constants, physics.ts (`CarWorld` = `CarPhysics` + road, obstacles,
+                       rounds), map.ts, destruction.ts, road.ts, obstacles.ts (obstacle cars: kinds, spawn
+                       rolls, driving)), car-arena-race/ (arena.ts (crossroads, `stepArena`), spawn.ts)
 src/server/rooms/MainLobbyRoom.ts   built-in LobbyRoom + player names (join option `name`, `setName` msg)
 src/server/rooms/GameSelectionRoom.ts   the game room (type `my_room`): selection → playing
 src/server/rooms/SandboxRoom.ts   dev-only `sandbox` room (extends GameSelectionRoom)
 src/shared/            code used by BOTH sides: constants, player-name sanitizing, games.ts (`MINI_GAMES`
-                       list: car-roquelike first/default, then placeholders), game-settings.ts (per-game
+                       list: car-roquelike first/default, car-arena-race, then placeholders), game-settings.ts (per-game
                        room settings sanitizers),
                        pure simulation logic
 public/                static assets (served at /, e.g. 'assets/block.png'; fonts/pad-glyphs.otf)
@@ -147,7 +157,10 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   in `main.ts`); `PAD_A`/`PAD_B`/`PAD_BACK`/`PAD_START` are standard-mapping indices. On every scene, a box
   in the top left shows a controller icon and the number of pads in a slot (`core/gamepad-indicator.ts`, HTML
   in `game.domContainer`, attached per `Game` in `main.ts`, checked every step); with none it also covers the game
-  with a "connect a gamepad and press A" overlay (blocks clicks; the box stays on top). Y on any pad (polled from `navigator.getGamepads()`
+  with a "connect a gamepad and press A" overlay (blocks clicks; the box stays on top). **Not in mini-games**: while any
+  `MiniGameParent` scene runs, the box is hidden (`mini-game-running` class on the DOM container, `style.css`) and Y is
+  claimed on every pad (`claimPadY`), so the setup screen can't open; games get this by extending the base, nothing
+  per game. Y on any pad (polled from `navigator.getGamepads()`
   each game step, `installControllerButtonIndicator` in `main.ts`) opens `scenes/ControllerButtonIndicator.ts`
   on top of whatever runs: 4 quarters (controller slots = Gamepad 1..4; pads only, no players), a controller graphic each
   lighting up the inputs of the pad in it, "Disconnect: A, X, L1, R1" (held together: `vacateSlot`); every slot's pad holding Start + Back closes it. While open, the other scenes keep running with their
@@ -186,7 +199,7 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   container hides the gamepad box meanwhile, `style.css`) navigates them and ✕ with its own revealed `MenuNav` on the creator's pad (whose other
   game selection actions pause meanwhile, except Start = close): A clicks a button; on a number field Y / B add the
   large / small step, A / X subtract them, with a button hint floating by the field (and `claimPadY` keeps Y from
-  opening the controller setup screen); elsewhere B / Back close it. car-roquelike's steps: distance 1000 / 100,
+  opening the controller setup screen); elsewhere B / Back close it. car-roquelike's steps: distance 500 / 50,
   weights 1 / 0.1. car-roquelike: `{ obstacleWeights }` (`games/car-roquelike/settings.ts`,
   the `OBSTACLE_WEIGHTS` format, the default); the sim reads it at game start into `CarWorld.obstacleWeights`
   (`obstacleWeightSteps`), and the HUD bar follows it (`obstacleWeightStepsFor`).
@@ -225,19 +238,19 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   spin, with no extra state. Full lock is speed-sensitive: the wheel angle that turns at
   `CAR_TURN_RATE` (`speed × tan(angle) / wheelbase`), at most `CAR_MAX_WHEEL_ANGLE`
   (×`CAR_HANDBRAKE_TURN_BOOST` with handbrake). World: an endless random road (`road.ts`):
-  `ROAD_WIDTH` 400 wide, straights 400..2000 and corners of radius 400..2000 turning 0..120°, from
-  `state.roadSeed` (new per round). It starts at the origin with a fixed straight north (`START_STRAIGHT_LENGTH`, the running start plus 2400; the 2×4
+  `ROAD_WIDTH` 180 wide, straights 180..900 and corners of radius 180..900 turning 0..120°, from
+  `state.roadSeed` (new per round). It starts at the origin with a fixed straight north (`START_STRAIGHT_LENGTH`, the running start plus 1080; the 2×4
   spawn grid is on it), then may go any direction. It is one fixed sequence per seed, generated on
   demand: `maintainRoad` (server each tick, client each frame) runs `ensureRoadAround`, and prunes old
   data. The road in play is measured along the road from the camera center (pure functions of
-  `frontS`, so every side agrees): ahead, every piece starting within `ROAD_AHEAD` (5500;
-  `piecesInPlay`, `roadEnd`), behind, up to `ROAD_BEHIND` (5000; `roadTail(road, frontS)`, never
+  `frontS`, so every side agrees): ahead, every piece starting within `ROAD_AHEAD` (2475;
+  `piecesInPlay`, `roadEnd`), behind, up to `ROAD_BEHIND` (2250; `roadTail(road, frontS)`, never
   decreasing; road before it is deleted, dirt again, for good). Generator guarantees (`hasClearance`):
-  stretches `VIEW_SEPARATION` (4500) or more apart along the road are never in the same view (+road
-  half width +150), so pieces come into play and are deleted off screen; and road keeps 1200 clear of
+  stretches `VIEW_SEPARATION` (2025) or more apart along the road are never in the same view (+road
+  half width +67.5), so pieces come into play and are deleted off screen; and road keeps 540 clear of
   all road that can be in play with it (`CLEARANCE_WINDOW` = ahead + behind + longest piece), so the
   road in play never crosses itself (long-deleted ground is reused). Determinism however far/when each
-  side generated: the generator runs `COMMIT_BUFFER` (15000) beyond the committed road it hands out,
+  side generated: the generator runs `COMMIT_BUFFER` (6750) beyond the committed road it hands out,
   backtracking out of dead ends only within that; road is committed only up to an open piece end (a
   straight on from it passes the checks for the whole window, `isOpenEnd`), so stuck at committed road
   a straight always fits (never forced into a crossing). Only committed road is generated for good;
@@ -254,7 +267,7 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   Rounds: `state.carRoundTick` counts ticks; the first `COUNTDOWN_TICKS` are a countdown, the running start: inputs are ignored and every car drives
   straight north from its spawn at `CAR_MAX_SPEED` (`runningStartPose(seat, seed, tick)`, written directly, no
   physics or elimination; cars spawn already at that speed; `CarWorld.seats` maps ids to seats). The
-  back row's base slots are `CHUNK_JITTER` + 150 up the road, just ahead of the void's edge; each round the seats are
+  back row's base slots are `CHUNK_JITTER` + 67.5 up the road, just ahead of the void's edge; each round the seats are
   shuffled over the slots (`spawnSlot(seat, roadSeed)`, hashed, so a random grid position per race) and every slot moves up
   a further `SPAWN_STAGGER_MIN..MAX` (`spawnPoint(seat, roadSeed)`, hashed, so not lined up). The destruction front
   (`destruction.ts`) moves along the road from its start at `DESTRUCTION_SPEED` from tick 0 (countdown
@@ -272,14 +285,14 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   `carRoundTick`), draws the front at that predicted time (fallen chunks as merged void runs,
   cracking/falling chunks at the edge). The client's world camera fades in from black (`FADE_IN_MS`)
   when the scene starts and whenever the drawn round tick jumps back (a new round).
-  Room tests skip the countdown with the sim's `setRoundTick` (also moves the cars to the end of the running start). Camera: the same for everyone, north-up, fixed zoom (`CAMERA_ZOOM`), centered on the road `CAMERA_AHEAD_OF_FRONT` (1000) ahead of the predicted front
+  Room tests skip the countdown with the sim's `setRoundTick` (also moves the cars to the end of the running start). Camera: the same for everyone, north-up, no zoom (see Car game scale), centered on the road `CAMERA_AHEAD_OF_FRONT` (450) ahead of the predicted front
   (`cameraCenter`); its geometry is shared (`shared/games/car-roquelike/camera.ts`, re-exporting the view size from
   `constants.ts`, `SCREEN_WIDTH/HEIGHT` = the 1920×1080 logical screen) so the server eliminates cars off it;
   the HUD is on a second camera (world and HUD in separate layers, each camera ignores the other).
   Obstacle cars (`obstacles.ts`): computer-driven cars in the same matter world (`CarWorld.obstacles`,
   replicated in `state.obstacles`, cleared with each new road); their behavior is their kind = color.
   Only the server spawns them (`spawnObstacles`, each tick after `maintainRoad`): road after the first
-  straight is rolled once per `OBSTACLE_SEGMENT` (100) as it comes within `ROAD_RADIUS` of the camera,
+  straight is rolled once per `OBSTACLE_SEGMENT` (45) as it comes within `ROAD_RADIUS` of the camera,
   `OBSTACLE_CHANCE` (30%) each, from a hash of (seed, segment) (`rollObstacle`), at most `MAX_OBSTACLES`
   (48) at once, each in a pose slot. Kinds are one table, `OBSTACLE_KINDS` (tune there): per kind
   `color`, `minSpeed..maxSpeed`
@@ -296,13 +309,26 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   (hemmed in: holds its line), unless that leaves it in the way of a car coming at it (head-ons
   stall both cars). In heavy traffic they still graze now and then. `red` (10%, 0.2) drives the
   wrong way, keeping to its lane whatever is in the way; it doesn't spawn with a car coming at it
-  within `ONCOMING_SPAWN_CLEARANCE` (500) in its lane (tries a few other lanes first).
+  within `ONCOMING_SPAWN_CLEARANCE` (225) in its lane (tries a few other lanes first).
   `obstacleInput` is pure, so `stepCarWorld` drives them on both sides (also during the countdown,
   where the players' running start is written over the step); the client adopts them on each ack
   and draws them from the predicted world via per-slot pose fields. They're removed over the void.
   Velocities are matter units (px per 1000/60 ms), which is also the physics step.
+- **Car game scale**: car games have no camera zoom (no `CAMERA_ZOOM`, no `setZoom`): 1 world unit = 1 screen
+  pixel, for every car game. The car world was shrunk ×0.45 to get there (cars 18 × 9; car-roquelike looks and plays
+  as it did at zoom 0.45), so lengths, speeds, accelerations and grip caps are all in these units; tune the
+  numbers directly. Car bodies' matter `slop` is scaled with them (`CAR_SLOP`, `cars/world.ts`). The dirt
+  texture is drawn at 256 px and tiled every `DIRT_TILE` (115.2) units (`DIRT_TILE_SCALE`).
   Physics tests: `car-roquelike-physics.test.ts` (controls, road, destruction, rounds) and
   `car-roquelike-handling.test.ts` (driving, grip, collisions).
+- **car-arena-race**: the same cars (`shared/games/cars`) on a fixed screen: camera centered on the
+  origin, no zoom, never moving; endless dirt with a crossroads there (two `ROAD_WIDTH` 180 roads,
+  east–west and north–south, endless; dirt halves top speed). Server-authoritative like car-roquelike
+  (`CarArenaRaceSim`, `state.cars`, client predicts with `predict.sim`). Cars start at rest on a circle
+  of `SPAWN_RADIUS` (4 car lengths) around the origin, at a random spot and heading each
+  (`rollSpawnPoses`, server only, once per game: 8 evenly spaced slots shuffled over the seats, the
+  circle turned randomly, each slot jittered by `SPOT_JITTER`, which keeps cars from overlapping).
+  No rounds or elimination yet: just driving; Start/Back = escape. Tests: `car-arena-race.test.ts`.
 - **Sandbox mode** (for developing a mini-game): put `VITE_SANDBOX=<MINI_GAMES id>` (or `true` for the
   default game) in `.env.local` (git-ignored) and restart `npm run dev`. Every client then skips the lobby:
   the Lobby scene `joinOrCreate`s the `sandbox` room (`filterBy(["game"])`, so all clients share one room)

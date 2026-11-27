@@ -1,5 +1,6 @@
-import { CAR_LENGTH, CAR_MAX_SPEED, CAR_WIDTH, ROAD_WIDTH } from "./constants.js";
-import { clamp, type CarInput } from "./controls.js";
+import { CAR_LENGTH, CAR_MAX_SPEED, CAR_WIDTH } from "../cars/constants.js";
+import { clamp, type CarInput } from "../cars/controls.js";
+import { ROAD_WIDTH } from "./constants.js";
 import { chunkHash } from "./destruction.js";
 import { ensureRoad, roadDistanceAt, roadPointAt, type Road, type RoadSample } from "./road.js";
 
@@ -43,7 +44,7 @@ export const OBSTACLE_KINDS = {
   /** Drives the wrong way, quickly, actively avoiding other cars. */
   orange: { color: 0xffa500, minSpeed: 0.8, maxSpeed: 0.8, direction: -1, avoidsCars: true, playerAttackDistance: 0 },
   /** follows the road until a player comes to close and attacks them */
-  black: { color: 0x333333, minSpeed: 0.8, maxSpeed: 0.9, direction: 1, avoidsCars: true, playerAttackDistance: 200 },
+  black: { color: 0x333333, minSpeed: 0.8, maxSpeed: 0.9, direction: 1, avoidsCars: true, playerAttackDistance: 90 },
 } satisfies Record<string, ObstacleKindConfig>;
 
 export type ObstacleKind = keyof typeof OBSTACLE_KINDS;
@@ -60,18 +61,18 @@ export const KIND_LIST = Object.keys(OBSTACLE_KINDS) as ObstacleKind[];
  * `{ brown: 2 }` twice that, `{ brown: 0.75, red: 0.75 }` 1.5 times that, half of each. A kind
  * left out of an entry doesn't spawn there. The lowest entry also applies before its distance.
  * (At most one obstacle per segment: totals above 1 / `OBSTACLE_CHANCE` spawn no more.)
- * camera move: 48k per minute
+ * camera move: 22.5k per minute
  */
 export const OBSTACLE_WEIGHTS: ObstacleWeights = [
   [0, { brown: 1 }],
-  [25000, { brown: 2 }],
-  [25000, { brown: .2, red: 1 }],
-  [25000, { orange: 2 }],
-  [10000, { brown: 1, black: .2 }],
-  [25000, { brown: 1, black: .4 }],
-  [25000, { brown: 1, black: .6 }],
-  [25000, { brown: 1, black: .8 }],
-  [25000, { brown: 1, black: 1 }],
+  [11250, { brown: 2 }],
+  [11250, { brown: .2, red: 1 }],
+  [11250, { orange: 2 }],
+  [4500, { brown: 1, black: .2 }],
+  [11250, { brown: 1, black: .4 }],
+  [11250, { brown: 1, black: .6 }],
+  [11250, { brown: 1, black: .8 }],
+  [11250, { brown: 1, black: 1 }],
 ];
 
 /**
@@ -109,17 +110,17 @@ export const obstacleKind = (kind: string): ObstacleKindConfig =>
   (OBSTACLE_KINDS as Record<string, ObstacleKindConfig>)[kind] ?? OBSTACLE_KINDS.brown;
 
 /** Road is rolled for obstacles in segments of this length... */
-export const OBSTACLE_SEGMENT = 100;
+export const OBSTACLE_SEGMENT = 45;
 /** ...each spawning one with this chance per 1 of total weight there (`OBSTACLE_WEIGHTS`). */
 export const OBSTACLE_CHANCE = 0.3;
 /** Most obstacles in the world at once (clients draw them from fixed pose slots, one per obstacle). */
 export const MAX_OBSTACLES = 48;
 /** Furthest an obstacle's lane is off the centerline (+ = right of the road's direction). */
-export const OBSTACLE_MAX_LANE = ROAD_WIDTH / 2 - 70;
+export const OBSTACLE_MAX_LANE = ROAD_WIDTH / 2 - 31.5;
 /** How far along the road ahead (its way) an obstacle aims. */
-export const OBSTACLE_LOOKAHEAD = 200;
+export const OBSTACLE_LOOKAHEAD = 90;
 /** The road is generated at least this far ahead of every obstacle. */
-const OBSTACLE_ROAD_AHEAD = 1000;
+const OBSTACLE_ROAD_AHEAD = 450;
 
 /** What an obstacle is, fixed at spawn (replicated, so clients drive it the same). */
 export interface ObstacleTraits {
@@ -196,7 +197,7 @@ const DODGE_MAX_LANE = ROAD_WIDTH / 2 - CAR_WIDTH;
 /** Steps ahead a brown car looks for cars it's closing in on (or that are closing in on it). */
 const DODGE_TIME = 25;
 /** Other cars further than this (center to center) are ignored. */
-const AWARE_RANGE = 600;
+const AWARE_RANGE = 270;
 /** Most steps ahead an attacking obstacle leads its target by (aiming where it will be). */
 const ATTACK_LEAD_MAX = 30;
 /** A player counts as next to an obstacle (`playerAttackDistance`) this far ahead or behind it, at most. */

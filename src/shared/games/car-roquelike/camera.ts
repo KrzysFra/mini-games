@@ -2,13 +2,13 @@ import { CAMERA_AHEAD_OF_FRONT, VIEW_HALF_HEIGHT, VIEW_HALF_WIDTH } from "./cons
 import { roadPointAt, type Road, type RoadSample } from "./road.js";
 
 /**
- * The camera, the same for every player: north-up, fixed zoom, centered on the road
+ * The camera, the same for every player: north-up, no zoom, centered on the road
  * `CAMERA_AHEAD_OF_FRONT` ahead of the destruction front. Shared so the server can eliminate cars
  * that leave it (`isOutOfView`) and the client draws exactly that view.
  */
 
 export { CAMERA_AHEAD_OF_FRONT };
-export { CAMERA_ZOOM, SCREEN_HEIGHT, SCREEN_WIDTH, VIEW_HALF_HEIGHT, VIEW_HALF_WIDTH } from "./constants.js";
+export { SCREEN_HEIGHT, SCREEN_WIDTH, VIEW_HALF_HEIGHT, VIEW_HALF_WIDTH } from "./constants.js";
 
 /** The camera's center with the front at `frontS` (the road must be generated that far). */
 export function cameraCenter(road: Road, frontS: number, out?: RoadSample): RoadSample {

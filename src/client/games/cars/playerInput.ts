@@ -1,7 +1,6 @@
 import type { Input } from 'phaser'
 import { INPUT_BUTTONS } from '@shared/constants'
-import type { GameInputLike } from '@shared/games/car-roquelike/controls'
-import { MAX_LOCAL_PLAYERS, setSlotInput, type LocalGameInput } from '@shared/local-players'
+import { MAX_LOCAL_PLAYERS, setSlotInput, type GameInputLike, type LocalGameInput } from '@shared/local-players'
 import { padOfSlot } from '@core/local-players'
 
 /** Stick deflection ignored around the center (= brake); the rest is rescaled to 0..1. */

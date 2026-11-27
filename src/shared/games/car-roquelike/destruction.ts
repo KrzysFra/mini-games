@@ -1,4 +1,5 @@
-import { CAR_MAX_SPEED, COUNTDOWN_TICKS, DESTRUCTION_SPEED_FACTOR, PHYSICS_SUBSTEPS } from "./constants.js";
+import { CAR_MAX_SPEED, PHYSICS_SUBSTEPS } from "../cars/constants.js";
+import { COUNTDOWN_TICKS, DESTRUCTION_SPEED_FACTOR } from "./constants.js";
 import { chunkOwnerS, roadTail, type Road } from "./road.js";
 
 /**
@@ -31,9 +32,9 @@ export { COUNTDOWN_TICKS };
  */
 export const DESTRUCTION_SPEED = DESTRUCTION_SPEED_FACTOR * CAR_MAX_SPEED;
 
-export const CHUNK_SIZE = 40;
+export const CHUNK_SIZE = 18;
 /** How far ahead of the front a chunk can break (the raggedness of the edge). */
-export const CHUNK_JITTER = 160;
+export const CHUNK_JITTER = 72;
 /** Chunks per cell of the smooth noise that shapes the edge. */
 const NOISE_CELL = 6;
 

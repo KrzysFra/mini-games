@@ -8,7 +8,7 @@ import { FONT_FAMILY, createHtmlButton, htmlInputStyle } from '@core/ui'
 type Row = CarRoquelikeSettings['obstacleWeights'][number]
 
 /** Distance a new row starts after the last one. */
-const NEW_ROW_DISTANCE = 25000
+const NEW_ROW_DISTANCE = 11250
 
 interface RowView {
   tr: HTMLTableRowElement
@@ -31,7 +31,7 @@ const FIELD_STYLE: Partial<CSSStyleDeclaration> = {
 }
 
 /** Gamepad steps of the number fields (A / X subtract, Y / B add): distance, weights. */
-const DISTANCE_STEPS = { large: 1000, small: 100 }
+const DISTANCE_STEPS = { large: 500, small: 50 }
 const WEIGHT_STEPS = { large: 1, small: 0.1 }
 
 const hex = (color: number) => `#${color.toString(16).padStart(6, '0')}`

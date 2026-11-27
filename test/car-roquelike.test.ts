@@ -7,7 +7,8 @@ import type { GameSelectionRoomState } from "../src/server/rooms/schema/MiniGame
 import { INPUT_BUTTONS } from "../src/shared/constants.js";
 import { localPlayerId } from "../src/shared/local-players.js";
 import { COUNTDOWN_TICKS } from "../src/shared/games/car-roquelike/destruction.js";
-import { CAR_MAX_SPEED, PHYSICS_SUBSTEPS, WIN_FADE_TICKS, WIN_TEXT_TICKS } from "../src/shared/games/car-roquelike/constants.js";
+import { CAR_MAX_SPEED, PHYSICS_SUBSTEPS } from "../src/shared/games/cars/constants.js";
+import { WIN_FADE_TICKS, WIN_TEXT_TICKS } from "../src/shared/games/car-roquelike/constants.js";
 import type { CarWorld } from "../src/shared/games/car-roquelike/physics.js";
 import Matter from "matter-js";
 import { spawnPoint } from "../src/shared/games/car-roquelike/map.js";

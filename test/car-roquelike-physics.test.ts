@@ -2,8 +2,9 @@ import assert from "assert";
 import Matter from "matter-js";
 
 import {
-  CAR_LENGTH, CAR_MAX_SPEED, CAR_WIDTH, DIRT_SPEED_FACTOR, PHYSICS_STEP_MS, PHYSICS_SUBSTEPS, ROAD_WIDTH, RUNNING_START_DISTANCE,
-} from "../src/shared/games/car-roquelike/constants.js";
+  CAR_LENGTH, CAR_MAX_SPEED, CAR_WIDTH, DIRT_SPEED_FACTOR, PHYSICS_STEP_MS, PHYSICS_SUBSTEPS,
+} from "../src/shared/games/cars/constants.js";
+import { ROAD_WIDTH, RUNNING_START_DISTANCE } from "../src/shared/games/car-roquelike/constants.js";
 import { SPAWN_POINTS, SPAWN_STAGGER_MAX, SPAWN_STAGGER_MIN, spawnPoint, spawnSlot } from "../src/shared/games/car-roquelike/map.js";
 import { cameraCenter, isOutOfView, VIEW_HALF_HEIGHT, VIEW_HALF_WIDTH } from "../src/shared/games/car-roquelike/camera.js";
 import {
@@ -13,16 +14,20 @@ import {
   buildRoad, cameraS, CORNER_MAX_RADIUS, CORNER_MAX_TURN, CORNER_MIN_RADIUS, ensureRoad, ensureRoadAround, isOnRoad, ownerWindowStart,
   piecesInPlay, pointOnPiece, pruneRoad, ROAD_AHEAD, ROAD_BEHIND, ROAD_RADIUS, roadDistanceAt, roadEnd, roadPointAt, roadTail, sampleAt, START_STRAIGHT_LENGTH, STRAIGHT_MAX_LENGTH, STRAIGHT_MIN_LENGTH, type Road,
 } from "../src/shared/games/car-roquelike/road.js";
-import { resolveCarControls, type CarInput } from "../src/shared/games/car-roquelike/controls.js";
+import { resolveCarControls, type CarInput } from "../src/shared/games/cars/controls.js";
 import {
-  addCar, createCarWorld, maintainRoad, removeObstacle, runningStartPose, spawnObstacles, stepCarRound, stepCarWorld, writeCar,
+  addCar, createCarWorld, maintainRoad, removeObstacle, runningStartPose, spawnObstacles, stepCarRound, stepCarWorld,
   type CarWorld,
 } from "../src/shared/games/car-roquelike/physics.js";
+import { writeCar } from "../src/shared/games/cars/world.js";
 import {
   lanePoint, MAX_OBSTACLES, OBSTACLE_KINDS, OBSTACLE_CHANCE, OBSTACLE_KEEP_GAP, OBSTACLE_SEGMENT,
   obstacleWeight, obstacleWeightSteps, rollObstacle, type ObstacleKind,
 } from "../src/shared/games/car-roquelike/obstacles.js";
 import { TICK_RATE } from "../src/shared/constants.js";
+
+/** Distance between the road's centerline samples (`SAMPLE_STEP` in road.ts). */
+const SAMPLE_STEP = 11.25;
 
 /** The world: controls, road, destruction, rounds (the handling is in car-roquelike-handling.test.ts). */
 
@@ -41,7 +46,7 @@ const direction = (degrees: number, length = 1) => toward(Math.cos(deg(degrees))
 const openWorld = () => {
   const world = createCarWorld();
   const car = addCar(world, "a", 0);
-  writeCar(car, { x: 1600, y: 1200, angle: 0, vx: 0, vy: 0, av: 0 });
+  writeCar(car, { x: 720, y: 540, angle: 0, vx: 0, vy: 0, av: 0 });
   return { world, car };
 };
 
@@ -85,16 +90,16 @@ describe("car-roquelike physics", () => {
       return road;
     };
     const committed = (road: Road) => road.pieces.slice(0, road.committedPieces);
-    const road = roadTo(12345, 60_000);
+    const road = roadTo(12345, 27_000);
 
     it("is the same for the same seed, and different for another", () => {
-      assert.deepStrictEqual(committed(roadTo(12345, 60_000)), committed(road));
-      assert.notDeepStrictEqual(committed(roadTo(54321, 60_000)), committed(road));
+      assert.deepStrictEqual(committed(roadTo(12345, 27_000)), committed(road));
+      assert.notDeepStrictEqual(committed(roadTo(54321, 27_000)), committed(road));
     });
 
     it("is the same however it's generated: all at once, or bit by bit while old road is pruned", () => {
       const bitByBit = buildRoad(12345);
-      for (let front = 0; bitByBit.committedLength < 60_000; front += 500) {
+      for (let front = 0; bitByBit.committedLength < 27_000; front += 225) {
         ensureRoadAround(bitByBit, front);
         pruneRoad(bitByBit, front);
       }
@@ -105,12 +110,12 @@ describe("car-roquelike physics", () => {
     it("is endless: generated on demand, while the data kept stays bounded", () => {
       const endless = buildRoad(99);
       let mostSamples = 0;
-      for (let front = 0; front < 500_000; front += 2000) {
+      for (let front = 0; front < 225_000; front += 900) {
         ensureRoadAround(endless, front);
         pruneRoad(endless, front);
         mostSamples = Math.max(mostSamples, endless.samples.length);
       }
-      assert.ok(endless.committedLength >= 500_000);
+      assert.ok(endless.committedLength >= 225_000);
       assert.ok(mostSamples < 3000, `at most ${mostSamples} samples kept`);
     });
 
@@ -165,11 +170,11 @@ describe("car-roquelike physics", () => {
     it("only adds road off screen: pieces come into play out of view, and are deleted out of view", () => {
       let shown = 0;
       let tailBefore = 0;
-      drive([1, 2, 3, 4, 5, 6], 80_000, 30, (driven, frontS) => {
+      drive([1, 2, 3, 4, 5, 6], 36_000, 13.5, (driven, frontS) => {
         if (frontS === 0) shown = piecesInPlay(driven, 0);
         for (const inPlay = piecesInPlay(driven, frontS); shown < inPlay; shown++) {
           const piece = driven.pieces[shown];
-          for (let u = 0; u <= piece.length; u += 10) {
+          for (let u = 0; u <= piece.length; u += 4.5) {
             const point = pointOnPiece(piece, u);
             const outside = outsideView(driven, point.x, point.y, frontS);
             assert.ok(outside > ROAD_WIDTH / 2, `piece ${shown} comes into play ${outside.toFixed(0)} from the view`);
@@ -177,7 +182,7 @@ describe("car-roquelike physics", () => {
         }
         if (frontS === 0) tailBefore = 0;
         const tail = roadTail(driven, frontS);
-        for (let s = tailBefore; s < tail; s += 25) {
+        for (let s = tailBefore; s < tail; s += 11.25) {
           const point = roadPointAt(driven, s);
           const outside = outsideView(driven, point.x, point.y, frontS);
           assert.ok(outside > ROAD_WIDTH / 2, `s ${s} is deleted ${outside.toFixed(0)} from the view`);
@@ -187,9 +192,9 @@ describe("car-roquelike physics", () => {
     });
 
     it("never crosses itself: the road in play keeps clear of itself", () => {
-      drive([1, 2, 3, 4, 5, 6], 80_000, 1500, (driven, frontS, seed) => {
-        const from = roadTail(driven, frontS) / 25;
-        const to = Math.ceil(roadEnd(driven, frontS) / 25);
+      drive([1, 2, 3, 4, 5, 6], 36_000, 675, (driven, frontS, seed) => {
+        const from = Math.ceil(roadTail(driven, frontS) / SAMPLE_STEP);
+        const to = Math.ceil(roadEnd(driven, frontS) / SAMPLE_STEP);
         for (let a = from; a < to; a += 2) {
           for (let b = a + 2; b < to; b += 2) {
             const sa = sampleAt(driven, a);
@@ -204,11 +209,11 @@ describe("car-roquelike physics", () => {
 
     it("never crosses the road still around (it may cross long-deleted road)", () => {
       for (const seed of [1, 2, 3, 4, 5]) {
-        const samples = roadTo(seed, 60_000).samples;
+        const samples = roadTo(seed, 27_000).samples;
         for (let a = 0; a < samples.length; a += 4) {
           for (let b = a + 4; b < samples.length; b += 4) {
             const apart = samples[b].s - samples[a].s;
-            if (apart < 3 * ROAD_WIDTH || apart > 10_000) continue;
+            if (apart < 3 * ROAD_WIDTH || apart > 4500) continue;
             const gap = Math.hypot(samples[a].x - samples[b].x, samples[a].y - samples[b].y);
             assert.ok(gap > ROAD_WIDTH, `seed ${seed}: s ${samples[a].s} and ${samples[b].s} are ${gap.toFixed(0)} apart`);
           }
@@ -222,26 +227,26 @@ describe("car-roquelike physics", () => {
         // Sideways from the centerline: (−sin, cos) of the heading
         const side = (offset: number) =>
           isOnRoad(road, sample.x - Math.sin(sample.heading) * offset, sample.y + Math.cos(sample.heading) * offset, 0);
-        assert.ok(side(0) && side(ROAD_WIDTH / 2 - 5) && side(-ROAD_WIDTH / 2 + 5), `on the road at s ${sample.s}`);
-        assert.ok(!side(ROAD_WIDTH / 2 + 5) && !side(-ROAD_WIDTH / 2 - 5), `dirt beside the road at s ${sample.s}`);
+        assert.ok(side(0) && side(ROAD_WIDTH / 2 - 2.25) && side(-ROAD_WIDTH / 2 + 2.25), `on the road at s ${sample.s}`);
+        assert.ok(!side(ROAD_WIDTH / 2 + 2.25) && !side(-ROAD_WIDTH / 2 - 2.25), `dirt beside the road at s ${sample.s}`);
       }
-      assert.ok(isOnRoad(road, 0, -5, 0));
-      assert.ok(!isOnRoad(road, 0, 5, 0), "nothing before the start");
+      assert.ok(isOnRoad(road, 0, -2.25, 0));
+      assert.ok(!isOnRoad(road, 0, 2.25, 0), "nothing before the start");
     });
 
     it("is gone (dirt again) ROAD_BEHIND behind the camera, and not there yet beyond the road in play", () => {
-      const frontS = 20_000;
+      const frontS = 9000;
       const tail = roadTail(road, frontS);
-      assert.ok(Math.abs(cameraS(frontS) - ROAD_BEHIND - tail) <= 25, `tail ${tail} is ROAD_BEHIND behind the camera along the road`);
+      assert.ok(Math.abs(cameraS(frontS) - ROAD_BEHIND - tail) <= SAMPLE_STEP, `tail ${tail} is ROAD_BEHIND behind the camera along the road`);
       const end = roadEnd(road, frontS);
       assert.ok(end >= cameraS(frontS) + ROAD_AHEAD, `the end ${end} is at least ROAD_AHEAD ahead of the camera`);
-      for (const sample of road.samples.filter((sample, k) => k % 20 === 0 && sample.s > end + 50 && sample.s < end + 3000)) {
+      for (const sample of road.samples.filter((sample, k) => k % 20 === 0 && sample.s > end + 22.5 && sample.s < end + 1350)) {
         assert.ok(!isOnRoad(road, sample.x, sample.y, frontS), `not in play yet at s ${sample.s}`);
       }
       const inUse = road.samples.filter((sample, k) => k % 20 === 0 && sample.s < end);
       for (const sample of inUse) {
-        if (sample.s < tail - 50) assert.ok(!isOnRoad(road, sample.x, sample.y, frontS), `deleted at s ${sample.s}`);
-        if (sample.s > tail + 50) assert.ok(isOnRoad(road, sample.x, sample.y, frontS), `still there at s ${sample.s}`);
+        if (sample.s < tail - 22.5) assert.ok(!isOnRoad(road, sample.x, sample.y, frontS), `deleted at s ${sample.s}`);
+        if (sample.s > tail + 22.5) assert.ok(isOnRoad(road, sample.x, sample.y, frontS), `still there at s ${sample.s}`);
       }
     });
 
@@ -249,25 +254,25 @@ describe("car-roquelike physics", () => {
       for (const seed of [1, 2, 3]) {
         const long = buildRoad(seed);
         let prev = 0;
-        for (let frontS = 0; frontS < 60_000; frontS += 100) {
+        for (let frontS = 0; frontS < 27_000; frontS += 45) {
           ensureRoadAround(long, frontS);
           const tail = roadTail(long, frontS);
           assert.ok(tail >= prev, `seed ${seed}: tail went back from ${prev} to ${tail}`);
           prev = tail;
           pruneRoad(long, frontS);
         }
-        assert.ok(prev > 40_000, `seed ${seed}: the tail followed (at ${prev})`);
+        assert.ok(prev > 18_000, `seed ${seed}: the tail followed (at ${prev})`);
       }
     });
   });
 
   describe("destruction", () => {
     const road = buildRoad(777);
-    ensureRoad(road, 40_000);
+    ensureRoad(road, 18_000);
 
     it("moves along the road from its start at DESTRUCTION_SPEED, countdown included", () => {
       assert.strictEqual(destructionFrontS(0), 0);
-      assert.ok(START_STRAIGHT_LENGTH > RUNNING_START_DISTANCE + 2000, "the running start is all on the first straight");
+      assert.ok(START_STRAIGHT_LENGTH > RUNNING_START_DISTANCE + 900, "the running start is all on the first straight");
       for (const tick of [0, COUNTDOWN_TICKS]) {
         const perTick = destructionFrontS(tick + 1) - destructionFrontS(tick);
         assert.ok(Math.abs(perTick - PHYSICS_SUBSTEPS * DESTRUCTION_SPEED) < 1e-6, `per tick = ${perTick}`);
@@ -276,19 +281,19 @@ describe("car-roquelike physics", () => {
     });
 
     it("is a band that follows the road: void behind the front, ground restored behind the road's tail", () => {
-      const frontS = 30_000;
+      const frontS = 13_500;
       const tail = roadTail(road, frontS);
       for (const sample of road.samples.filter((_, k) => k % 8 === 0)) {
-        for (const offset of [0, 300, -300]) {
+        for (const offset of [0, 135, -135]) {
           const x = sample.x - Math.sin(sample.heading) * offset;
           const y = sample.y + Math.cos(sample.heading) * offset;
           const where = `s ${sample.s}, offset ${offset}`;
-          if (sample.s > tail + 100 && sample.s < frontS - 100) assert.ok(isDestroyed(road, x, y, frontS), `void at ${where}`);
+          if (sample.s > tail + 45 && sample.s < frontS - 45) assert.ok(isDestroyed(road, x, y, frontS), `void at ${where}`);
           // Deleted road owns its ground for a while (further back, the nearest road around does)
-          if (sample.s < tail - 100 && sample.s > ownerWindowStart(road, frontS) + 600) {
+          if (sample.s < tail - 45 && sample.s > ownerWindowStart(road, frontS) + 270) {
             assert.ok(!isDestroyed(road, x, y, frontS), `restored at ${where}`);
           }
-          if (sample.s > frontS + CHUNK_JITTER + 100 && sample.s < frontS + 5000) {
+          if (sample.s > frontS + CHUNK_JITTER + 45 && sample.s < frontS + 2250) {
             assert.ok(!isDestroyed(road, x, y, frontS), `ahead at ${where}`);
           }
         }
@@ -296,23 +301,23 @@ describe("car-roquelike physics", () => {
     });
 
     it("voids everything around the start before the front moves, and restores it later", () => {
-      assert.ok(isDestroyed(road, 0, 500, 0), "south of the start");
-      assert.ok(isDestroyed(road, -2000, 2000, 0), "far behind the start");
+      assert.ok(isDestroyed(road, 0, 225, 0), "south of the start");
+      assert.ok(isDestroyed(road, -900, 900, 0), "far behind the start");
       for (const spawn of SPAWN_POINTS) assert.ok(!isDestroyed(road, spawn.x, spawn.y, 0), "but not the spawns");
       // Once the road's start is deleted (out of ROAD_RADIUS of the camera)
       let frontS = 0;
-      while (roadTail(road, frontS) === 0) frontS += 100;
-      assert.ok(!isDestroyed(road, 0, 500, frontS), `restored once the start is deleted (front at ${frontS})`);
+      while (roadTail(road, frontS) === 0) frontS += 45;
+      assert.ok(!isDestroyed(road, 0, 225, frontS), `restored once the start is deleted (front at ${frontS})`);
     });
 
     it("has a ragged edge, not a straight line", () => {
-      // Across the first straight (heading north), where the edge is with the front at 1000
+      // Across the first straight (heading north), where the edge is with the front at 450
       const edgeAt = (x: number) => {
         let y = 0;
-        while (isDestroyed(road, x, y - 10, 1000)) y -= 10;
+        while (isDestroyed(road, x, y - 4.5, 450)) y -= 4.5;
         return y;
       };
-      const edges = new Set([-180, -120, -60, 0, 60, 120, 180].map(edgeAt));
+      const edges = new Set([-81, -54, -27, 0, 27, 54, 81].map(edgeAt));
       assert.ok(edges.size > 1, "the edge varies across the road");
     });
 
@@ -333,8 +338,8 @@ describe("car-roquelike physics", () => {
       const seed = world.road.seed;
       const gapStart = -spawnPoint(0, seed).y;
       const gapEnd = -a.position.y - destructionFrontS(COUNTDOWN_TICKS);
-      // Seat 0 may start in either row (the grid is shuffled per round); the rows are 100 apart
-      assert.ok(gapStart <= CHUNK_JITTER + 150 + 100 + SPAWN_STAGGER_MAX && gapEnd > gapStart + 150, `pulls away from the front (${gapStart} → ${gapEnd})`);
+      // Seat 0 may start in either row (the grid is shuffled per round); the rows are 45 apart
+      assert.ok(gapStart <= CHUNK_JITTER + 67.5 + 45 + SPAWN_STAGGER_MAX && gapEnd > gapStart + 67.5, `pulls away from the front (${gapStart} → ${gapEnd})`);
       for (const [car, seat] of [[a, 0], [b, 5]] as const) {
         const spawn = spawnPoint(seat, seed);
         assert.strictEqual(car.position.x, spawn.x, "straight");
@@ -372,9 +377,9 @@ describe("car-roquelike physics", () => {
       const center = cameraCenter(world.road, frontS);
       // Beside the first straight, on intact dirt: just inside the view's left edge, and just outside
       const inside = addCar(world, "in", 0);
-      writeCar(inside, { x: center.x - VIEW_HALF_WIDTH + 50, y: center.y, angle: 0, vx: 0, vy: 0, av: 0 });
+      writeCar(inside, { x: center.x - VIEW_HALF_WIDTH + 22.5, y: center.y, angle: 0, vx: 0, vy: 0, av: 0 });
       const outside = addCar(world, "out", 1);
-      writeCar(outside, { x: center.x - VIEW_HALF_WIDTH - 50, y: center.y, angle: 0, vx: 0, vy: 0, av: 0 });
+      writeCar(outside, { x: center.x - VIEW_HALF_WIDTH - 22.5, y: center.y, angle: 0, vx: 0, vy: 0, av: 0 });
       assert.ok(!isDestroyed(world.road, outside.position.x, outside.position.y, frontS), "not in the void");
 
       const eliminated = stepCarRound(world, new Map(), COUNTDOWN_TICKS, PHYSICS_SUBSTEPS, PHYSICS_STEP_MS);
@@ -393,7 +398,7 @@ describe("car-roquelike physics", () => {
       return -car.velocity.y;
     };
     /** Far off to the side of every road: always dirt. */
-    const DIRT_X = 200_000;
+    const DIRT_X = 90_000;
 
     it("spawns every seat on the road's first straight, facing north", () => {
       const road = createCarWorld().road;
@@ -433,22 +438,22 @@ describe("car-roquelike physics", () => {
     });
 
     it("keeps full top speed on the road", () => {
-      // Up the first straight (2000 long): 30 ticks at top speed is ~840
-      const speed = driveNorth(0, -100, CAR_MAX_SPEED, 30);
-      assert.ok(Math.abs(speed - CAR_MAX_SPEED) < 0.01, `speed = ${speed.toFixed(2)}`);
+      // Up the first straight: 30 ticks at top speed is ~400
+      const speed = driveNorth(0, -45, CAR_MAX_SPEED, 30);
+      assert.ok(Math.abs(speed - CAR_MAX_SPEED) < 0.0045, `speed = ${speed.toFixed(2)}`);
     });
 
     it("only reaches the reduced top speed on dirt", () => {
       const speed = driveNorth(DIRT_X, 0, 0, 120);
-      assert.ok(Math.abs(speed - CAR_MAX_SPEED * DIRT_SPEED_FACTOR) < 0.01, `speed = ${speed.toFixed(2)}`);
+      assert.ok(Math.abs(speed - CAR_MAX_SPEED * DIRT_SPEED_FACTOR) < 0.0045, `speed = ${speed.toFixed(2)}`);
     });
 
     it("rolls down to the dirt top speed instead of stopping dead", () => {
       const dirtMax = CAR_MAX_SPEED * DIRT_SPEED_FACTOR;
       const early = driveNorth(DIRT_X, 0, CAR_MAX_SPEED, 1);
-      assert.ok(early > dirtMax + 1, `still fast right after entering (${early.toFixed(2)})`);
+      assert.ok(early > dirtMax + 0.45, `still fast right after entering (${early.toFixed(2)})`);
       const later = driveNorth(DIRT_X, 0, CAR_MAX_SPEED, 60);
-      assert.ok(Math.abs(later - dirtMax) < 0.01, `settled at the dirt cap (${later.toFixed(2)})`);
+      assert.ok(Math.abs(later - dirtMax) < 0.0045, `settled at the dirt cap (${later.toFixed(2)})`);
     });
   });
 
@@ -469,7 +474,7 @@ describe("car-roquelike physics", () => {
       return world;
     };
 
-    it("are rolled per 100 of road, 30% of the time per 1 of weight, each kind by its weight and in its speed range", () => {
+    it("are rolled per OBSTACLE_SEGMENT of road, 30% of the time per 1 of weight, each kind by its weight and in its speed range", () => {
       let spawns = 0;
       // Expected spawns: the chance scales with the total weight (at the segment's middle: close enough)
       let expectedSpawns = 0;
@@ -514,7 +519,7 @@ describe("car-roquelike physics", () => {
           const at = lanePoint(world.road, s, obstacle.lane);
           const along = obstacle.body.velocity.x * Math.cos(at.heading) + obstacle.body.velocity.y * Math.sin(at.heading);
           checked++;
-          if (Math.abs(along + obstacle.speed * CAR_MAX_SPEED) < 0.2) wrongWay++;
+          if (Math.abs(along + obstacle.speed * CAR_MAX_SPEED) < 0.09) wrongWay++;
           if (Math.hypot(x - at.x, y - at.y) < CAR_WIDTH) inLane++;
         }
         reds = Math.max(reds, [...world.obstacles.values()].filter(o => o.kind === "red").length);
@@ -526,7 +531,7 @@ describe("car-roquelike physics", () => {
     });
 
     it("spawn by the world's own weights table (the room's settings)", () => {
-      const steps = obstacleWeightSteps([[0, {}], [20000, { red: 3 }]]);
+      const steps = obstacleWeightSteps([[0, {}], [9000, { red: 3 }]]);
       for (let segment = 0; segment < 200; segment++) {
         assert.strictEqual(rollObstacle(1234, segment, steps), undefined, "no weight: no spawns");
       }
@@ -575,7 +580,7 @@ describe("car-roquelike physics", () => {
         let ticks = 0;
         let offRoad = 0;
         let hits = -1;
-        /** Pairs of obstacles near each other (gap < 200), and those closer than 3/4 of the gap kept. */
+        /** Pairs of obstacles near each other (gap < 90), and those closer than 3/4 of the gap kept. */
         let nearPairs = 0;
         let closePairs = 0;
         runObstacles(seed, 40 * TICK_RATE, (world, tick) => {
@@ -604,7 +609,7 @@ describe("car-roquelike physics", () => {
                 Math.abs(rx * Math.cos(heading) + ry * Math.sin(heading)) - CAR_LENGTH,
                 Math.abs(-rx * Math.sin(heading) + ry * Math.cos(heading)) - CAR_WIDTH,
               );
-              if (gap < 200) nearPairs++;
+              if (gap < 90) nearPairs++;
               if (gap < 0.75 * OBSTACLE_KEEP_GAP) closePairs++;
             }
           }
@@ -655,7 +660,7 @@ describe("car-roquelike physics", () => {
         for (const other of [...world.obstacles.keys()]) if (other !== id) removeObstacle(world, other);
         const { body } = obstacle;
         const startS = roadDistanceAt(world.road, body.position.x, body.position.y, frontS);
-        const parkedAt = lanePoint(world.road, startS + 300, obstacle.lane);
+        const parkedAt = lanePoint(world.road, startS + 135, obstacle.lane);
         const parked = addCar(world, "a", 0, { x: parkedAt.x, y: parkedAt.y, angle: parkedAt.heading, vx: 0, vy: 0, av: 0 });
         let hits = 0;
         Matter.Events.on(world.engine, "collisionStart", e => { hits += e.pairs.length; });
@@ -682,7 +687,7 @@ describe("car-roquelike physics", () => {
     it("with a playerAttackDistance ram a player next to them, at their own speed, and not one ahead", () => {
       const kind = OBSTACLE_KINDS.brown;
       const saved = kind.playerAttackDistance;
-      kind.playerAttackDistance = 200;
+      kind.playerAttackDistance = 90;
       /** One obstacle alone with a player driving along the road at its speed, `ahead` of it and `aside`. */
       const scene = (seed: number, ahead: number, aside: number) => {
         const { world, frontS } = worldWithObstacles(seed);
@@ -717,13 +722,13 @@ describe("car-roquelike physics", () => {
       };
       try {
         for (const seed of [5, 9, 11]) {
-          const alongside = scene(seed, 0, 120);
+          const alongside = scene(seed, 0, 54);
           alongside.drive(2 * TICK_RATE);
           assert.ok(alongside.hit(), `seed ${seed}: rammed the player next to it`);
           const target = alongside.obstacle.speed * CAR_MAX_SPEED;
           assert.ok(alongside.fastest() < target * 1.05, `seed ${seed}: at its own speed (${alongside.fastest().toFixed(2)} vs ${target.toFixed(2)})`);
 
-          const ahead = scene(seed, 150, 0);
+          const ahead = scene(seed, 67.5, 0);
           ahead.drive(2 * TICK_RATE);
           assert.ok(!ahead.hit(), `seed ${seed}: left the player ahead alone`);
         }

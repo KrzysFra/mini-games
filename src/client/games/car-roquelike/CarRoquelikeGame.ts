@@ -1,18 +1,19 @@
 import { Predict, type InputHandle, type SimReconciler } from '@colyseus/sdk'
 import { Cameras, GameObjects, Input } from 'phaser'
-import { MAX_PLAYERS_PER_ROOM, TICK_RATE } from '@shared/constants'
-import { CAR_LENGTH, CAR_WIDTH, WIN_FADE_TICKS, WIN_TEXT_TICKS } from '@shared/games/car-roquelike/constants'
-import { toCarInput, type CarInput, type GameInputLike } from '@shared/games/car-roquelike/controls'
+import { TICK_RATE } from '@shared/constants'
+import { WIN_FADE_TICKS, WIN_TEXT_TICKS } from '@shared/games/car-roquelike/constants'
+import type { CarInput } from '@shared/games/cars/controls'
+import { writeCar, type CarSnapshot } from '@shared/games/cars/world'
 import { COUNTDOWN_TICKS, destructionFrontS } from '@shared/games/car-roquelike/destruction'
 import { MAP_BLOCKS } from '@shared/games/car-roquelike/map'
 import { obstacleWeightStepsFor } from '@shared/games/car-roquelike/settings'
 import { MAX_OBSTACLES, OBSTACLE_KINDS, OBSTACLE_SEGMENT, obstacleWeight, type ObstacleKind } from '@shared/games/car-roquelike/obstacles'
 import {
   addCar, addObstacle, createCarWorld, destroyCarWorld, FIRST_OBSTACLE_SEGMENT, maintainRoad, nextObstacleSegment,
-  removeCar, removeObstacle, stepCarRound, useRoadSeed, writeCar, type CarSnapshot, type CarWorld,
+  removeCar, removeObstacle, stepCarRound, useRoadSeed, type CarWorld,
 } from '@shared/games/car-roquelike/physics'
-import { CAMERA_ZOOM, cameraCenter } from '@shared/games/car-roquelike/camera'
-import { localPlayerId, slotInput, type LocalGameInput } from '@shared/local-players'
+import { cameraCenter } from '@shared/games/car-roquelike/camera'
+import type { LocalGameInput } from '@shared/local-players'
 import { PAD_BACK, PAD_START, slotOfPad } from '@core/local-players'
 import { SANDBOX_GAME, SANDBOX_ROOM } from '@core/sandbox'
 import { PAD } from '@core/pad-glyphs'
@@ -20,8 +21,13 @@ import { textStyle } from '@core/ui'
 import { MiniGameParent } from '../MiniGameScene'
 import { CpuDrivers } from './CpuDrivers'
 import { DestructionView } from './DestructionView'
-import { readLocalInputs } from './playerInput'
-import { COLOR_DIRT, RoadView } from './RoadView'
+import { CAR_COLORS, createCarShape } from '../cars/carShape'
+import { COLOR_DIRT } from '../cars/ground'
+import { readLocalInputs } from '../cars/playerInput'
+import {
+  localPlayerIds, repeatRemoteCarInputs, SEAT_FIELDS, seatFields, setLocalCarInputs, type PoseFields,
+} from '../cars/prediction'
+import { RoadView } from './RoadView'
 
 /** The fields of the server's room state this scene reads. */
 interface CarView extends CarSnapshot {
@@ -73,21 +79,16 @@ interface PredictedWorld {
  */
 type WorldPose = Record<string, number>
 
-interface PoseFields { x: string, y: string, angle: string }
-/** Pose field names of each seat's slot. */
-const SEAT_FIELDS: PoseFields[] = Array.from({ length: MAX_PLAYERS_PER_ROOM }, (_, seat) => ({ x: `x${seat}`, y: `y${seat}`, angle: `a${seat}` }))
-const seatFields = (seat: number) => SEAT_FIELDS[seat % SEAT_FIELDS.length]
 /** Pose field names of each obstacle slot. */
 const OBSTACLE_FIELDS: PoseFields[] = Array.from({ length: MAX_OBSTACLES }, (_, slot) => ({ x: `ox${slot}`, y: `oy${slot}`, angle: `oa${slot}` }))
 const obstacleFields = (slot: number) => OBSTACLE_FIELDS[slot % OBSTACLE_FIELDS.length]
 
-const CAR_COLORS = [0xd94f4f, 0x4f8fd9, 0x4fd97a, 0xe0c068, 0xb05fd9, 0x4fd9d0, 0xe08a3c, 0xe8e8e8]
 /** Our car blinks during the countdown: this long per on/off phase, at this alpha when off. */
 const OWN_BLINK_MS = 150
 const OWN_BLINK_ALPHA = 0.15
 const COLOR_BLOCK = 0x5b6169
 /** Teleports beyond this (a round restart) are cut instead of smoothed. */
-const SNAP_DISTANCE = 500
+const SNAP_DISTANCE = 225
 /** The world fades in from black this long (ms) at the start of a round, into the running start. */
 const FADE_IN_MS = 1200
 /**
@@ -133,8 +134,6 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
   private localIdSet = new Set<string>()
   /** Reused input map for stepping: ours from the command, others' last server input (set on adopt). */
   private stepInputs = new Map<string, CarInput>()
-  private wireScratch: GameInputLike = { x: 0, y: 0, buttons: 0 }
-  private slotScratch: GameInputLike = { x: 0, y: 0, buttons: 0 }
   private eliminatedScratch: string[] = []
   /** Reused pose; a seat's slot keeps its last value while no car is in it. */
   private worldPose: WorldPose = {
@@ -183,7 +182,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     this.localIdSet = new Set()
     this.carWorld = createCarWorld()
 
-    // World (zoomed, scrolling) and HUD (fixed) live on separate cameras
+    // World (scrolling) and HUD (fixed) live on separate cameras
     this.worldLayer = this.add.layer()
     this.uiLayer = this.add.layer()
     // Bottom to top: dirt and road, the void, buildings (cars are added above as they come)
@@ -196,7 +195,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     this.createHud()
 
     const camera = this.cameras.main
-    camera.setBackgroundColor(COLOR_DIRT).setZoom(CAMERA_ZOOM).ignore(this.uiLayer)
+    camera.setBackgroundColor(COLOR_DIRT).ignore(this.uiLayer)
     // The world (not the HUD) fades in from black, into the running start
     camera.fadeIn(FADE_IN_MS, 0, 0, 0)
     this.lastRoundTick = undefined
@@ -299,9 +298,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
       // local cars takes its slot of the command, other cars repeat their last known input. The
       // round tick is predicted along with the inputs.
       step: (ctx, world, command) => {
-        this.localIdBySlot.forEach((id, slot) => {
-          this.stepInputs.set(id, toCarInput(slotInput(command, slot, this.slotScratch), this.stepInputs.get(id)))
-        })
+        setLocalCarInputs(command, this.localIdBySlot, this.stepInputs)
         stepCarRound(world.physics, this.stepInputs, world.roundTick, ctx.subSteps, ctx.subDtMs, this.eliminatedScratch)
         world.roundTick++
       },
@@ -309,7 +306,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
       // unconfirmed inputs on top
       adopt: world => {
         this.adoptServerCars(world.physics) // (the road too: a new one comes with each round)
-        this.adoptOtherInputs()
+        if (this.state) repeatRemoteCarInputs(this.state.cars, this.localIdSet, this.stepInputs)
         world.roundTick = this.state?.carRoundTick ?? 0
       },
       pose: world => {
@@ -367,23 +364,6 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     }
   }
 
-  /** Other cars repeat the input the server last applied to them until the next update. */
-  private adoptOtherInputs() {
-    const cars = this.state?.cars
-    if (!cars) return
-    for (const id of this.stepInputs.keys()) {
-      if (!this.localIdSet.has(id) && !cars.has(id)) this.stepInputs.delete(id)
-    }
-    const wire = this.wireScratch
-    for (const [id, car] of cars) {
-      if (this.localIdSet.has(id)) continue
-      wire.x = car.inX
-      wire.y = car.inY
-      wire.buttons = car.inButtons
-      this.stepInputs.set(id, toCarInput(wire, this.stepInputs.get(id)))
-    }
-  }
-
   protected renderState(state: RoomStateView) {
     this.updateLocalIds(state)
 
@@ -416,11 +396,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
 
   /** Our connection's players, by controller slot (the server has them; one per slot we joined with). */
   private updateLocalIds(state: RoomStateView) {
-    const me = this.room.sessionId
-    this.localIdBySlot = new Map()
-    for (const player of state.players.values()) {
-      if (player.owner === me) this.localIdBySlot.set(player.slot, localPlayerId(me, player.slot))
-    }
+    this.localIdBySlot = localPlayerIds(state.players, this.room.sessionId)
     this.localIds = [...this.localIdBySlot.values()]
     this.localIdSet = new Set(this.localIds)
   }
@@ -433,17 +409,9 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     return car.eliminated || (!!this.sim && !this.carWorld.cars.has(id))
   }
 
-  /** A car's shape (body, windshield, rear window), drawn facing +x (angle 0) like the physics body. */
-  private createCarShape(color: number, outlineWidth: number, outlineColor: number): GameObjects.Container {
-    const body = this.add.rectangle(0, 0, CAR_LENGTH, CAR_WIDTH, color).setStrokeStyle(outlineWidth, outlineColor)
-    const windshield = this.add.rectangle(CAR_LENGTH * 0.12, 0, CAR_LENGTH * 0.18, CAR_WIDTH * 0.75, 0x9fd3e8)
-    const rearWindow = this.add.rectangle(-CAR_LENGTH * 0.3, 0, CAR_LENGTH * 0.1, CAR_WIDTH * 0.7, 0x6f93a3)
-    return this.add.container(0, 0, [body, windshield, rearWindow])
-  }
-
   /** An obstacle car: colored by its kind, no name. */
   private createObstacleSprite(kind: ObstacleKind): GameObjects.Container {
-    const container = this.createCarShape(OBSTACLE_KINDS[kind]?.color ?? 0x808080, 3, 0x000000)
+    const container = createCarShape(this, OBSTACLE_KINDS[kind]?.color ?? 0x808080)
       .setData('kind', kind).setVisible(false)
     this.worldLayer.add(container)
     return container
@@ -451,7 +419,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
 
   /** A player's car: colored by its seat, the same for everyone (ours blink in the countdown). */
   private createCarSprite(seat: number): GameObjects.Container {
-    const container = this.createCarShape(CAR_COLORS[seat % CAR_COLORS.length], 3, 0x000000)
+    const container = createCarShape(this, CAR_COLORS[seat % CAR_COLORS.length])
     this.worldLayer.add(container)
     return container
   }
@@ -587,7 +555,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
   }
 
   /**
-   * The same view for every player: north-up, fixed zoom, centered on the road
+   * The same view for every player: north-up, no zoom, centered on the road
    * `CAMERA_AHEAD_OF_FRONT` ahead of the destruction front (at the predicted time the front is
    * drawn at, so it moves smoothly; through corners it follows the road). A new round's road
    * starts it back at the beginning. A car whose center leaves it is eliminated (`camera.ts`).

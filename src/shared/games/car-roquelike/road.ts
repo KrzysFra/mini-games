@@ -35,50 +35,50 @@ import {
  * and a positive turn is clockwise (to the right).
  */
 
-export const STRAIGHT_MIN_LENGTH = 400;
-export const STRAIGHT_MAX_LENGTH = 2000;
-export const CORNER_MIN_RADIUS = 400;
-export const CORNER_MAX_RADIUS = 2000;
+export const STRAIGHT_MIN_LENGTH = 180;
+export const STRAIGHT_MAX_LENGTH = 900;
+export const CORNER_MIN_RADIUS = 180;
+export const CORNER_MAX_RADIUS = 900;
 export const CORNER_MAX_TURN = (160 * Math.PI) / 180;
 /**
  * The first piece: a straight north from the origin with the spawn grid on it, long enough that
  * the whole running start (`RUNNING_START_DISTANCE`) shows nothing but it, up to the top of the
- * view (2200 beyond the destruction front, at `CAMERA_ZOOM` 0.45; the front is a bit behind the
+ * view (990 beyond the destruction front; the front is a bit behind the
  * cars' running start, so this is more than enough).
  */
-export const START_STRAIGHT_LENGTH = RUNNING_START_DISTANCE + 2400;
+export const START_STRAIGHT_LENGTH = RUNNING_START_DISTANCE + 1080;
 
 /**
  * Road in play reaches this far behind the camera, along the road; and road this close (straight
  * line) to the camera gets its obstacles rolled (physics.ts). Both are at least
  * `VIEW_SEPARATION`, so off screen.
  */
-export const ROAD_RADIUS = 5000;
+export const ROAD_RADIUS = 2250;
 export const ROAD_BEHIND = ROAD_RADIUS;
 /**
  * A piece comes into play once its start is this close ahead of the camera, along the road. More
  * than `VIEW_SEPARATION`, by as much as the camera may move between two updates.
  */
-export const ROAD_AHEAD = 5500;
+export const ROAD_AHEAD = 2475;
 /**
  * Road this far apart along the road is never in the same view (with `VIEW_MARGIN`). At least the
  * view's half diagonal plus the margin, so a straight passes; at most `ROAD_BEHIND` and
  * `ROAD_AHEAD` (less the camera's step).
  */
-export const VIEW_SEPARATION = 4500;
+export const VIEW_SEPARATION = 2025;
 /** Beyond the view's edge, road (its centerline) is off screen by this much. */
-const VIEW_MARGIN = ROAD_WIDTH / 2 + 150;
+const VIEW_MARGIN = ROAD_WIDTH / 2 + 67.5;
 const VIEW_REACH_X = VIEW_HALF_WIDTH + VIEW_MARGIN;
 const VIEW_REACH_Y = VIEW_HALF_HEIGHT + VIEW_MARGIN;
 /**
  * Deleted road still owns its ground (keeps it restored rather than letting the road ahead claim
  * it) for this much further back.
  */
-const OWNER_WINDOW = 3000;
+const OWNER_WINDOW = 1350;
 
 const HEADING_NORTH = -Math.PI / 2;
 /** Centerlines of different stretches of road stay at least this far apart (no crossings). */
-const CLEARANCE = 1200;
+const CLEARANCE = 540;
 /**
  * Stretches closer than this along the road are allowed nearer than `CLEARANCE` (a tight bend
  * brings the road back alongside itself; that's not a crossing).
@@ -96,11 +96,11 @@ const CLEARANCE_WINDOW = ROAD_AHEAD + ROAD_BEHIND + MAX_PIECE_LENGTH;
  * The generator runs this far beyond the committed road; it backtracks only within it. It must be
  * deep enough to back out of the road curling itself in.
  */
-const COMMIT_BUFFER = 15_000;
+const COMMIT_BUFFER = 6750;
 /** Rolls per piece before backing up (removing pieces) to get out of a dead end. */
 const PIECE_ATTEMPTS = 30;
 /** Pruned sample data trails everything still needed by this much (client replays go back a bit). */
-const PRUNE_MARGIN = 2000;
+const PRUNE_MARGIN = 900;
 /**
  * An open end's straight run is checked this much more strictly, so the straights later laid
  * along it (whose samples land on it, give or take rounding) surely pass.
@@ -108,9 +108,9 @@ const PRUNE_MARGIN = 2000;
 const OPEN_END_TOLERANCE = 1;
 
 /** Distance between centerline samples. */
-const SAMPLE_STEP = 25;
+const SAMPLE_STEP = 11.25;
 /** Spatial grid cell for looking up samples. */
-const CELL = 400;
+const CELL = 180;
 /** How many rings of cells to search before falling back to a brute-force search. */
 const MAX_RING = 6;
 /** Rings of cells within reach of the clearance checks. */
@@ -457,7 +457,7 @@ export function ensureRoadAround(road: Road, frontS: number) {
 export function pruneRoad(road: Road, frontS: number) {
   const keepFrom = Math.min(ownerWindowStart(road, frontS), road.committedLength - CLEARANCE_WINDOW) - PRUNE_MARGIN;
   // Only now and then: it's a sweep over the grid and the chunk cache
-  if (keepFrom < road.prunedS + 1000) return;
+  if (keepFrom < road.prunedS + 450) return;
   road.prunedS = keepFrom;
 
   let drop = 0;
@@ -586,7 +586,7 @@ export function chunkOwnerS(road: Road, key: number, x: number, y: number, front
   let owner = road.chunkCache.get(key);
   // Checked against road no longer in play (a replay from an earlier front): start over
   const valid = owner && owner.index >= road.sampleBase && sampleAt(road, owner.index).s >= windowStart
-    && owner.checkedTo <= end && end - owner.checkedTo < 400;
+    && owner.checkedTo <= end && end - owner.checkedTo < 180;
   if (!valid) {
     const index = nearestSampleIndex(road, x, y, windowStart, end, scratchDist);
     owner = { index, dist: scratchDist.dist, checkedTo: end };

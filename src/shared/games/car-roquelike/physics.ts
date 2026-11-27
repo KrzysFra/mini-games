@@ -1,11 +1,13 @@
 import Matter from "matter-js";
-import { cameraCenter, isOutOfView } from "./camera.js";
+import { CAR_LENGTH, CAR_MAX_SPEED, CAR_WIDTH, DIRT_SPEED_FACTOR, PHYSICS_SUBSTEPS } from "../cars/constants.js";
+import { NEUTRAL_INPUT, resolveCarControls, type CarControls, type CarInput } from "../cars/controls.js";
+import { driveCar } from "../cars/handling.js";
 import {
-  CAR_LENGTH, CAR_MAX_SPEED, CAR_RESTITUTION, CAR_WIDTH, DIRT_SPEED_FACTOR, PHYSICS_SUBSTEPS,
-} from "./constants.js";
-import { NEUTRAL_INPUT, resolveCarControls, type CarControls, type CarInput } from "./controls.js";
+  createCarBody, createCarPhysics, destroyCarPhysics, drivePlayerCars, placeCar, removeCarBody, writeCar,
+  type CarPhysics, type CarSnapshot,
+} from "../cars/world.js";
+import { cameraCenter, isOutOfView } from "./camera.js";
 import { COUNTDOWN_TICKS, destructionFrontS, isDestroyed } from "./destruction.js";
-import { driveCar } from "./handling.js";
 import { MAP_BLOCKS, spawnPoint, type SpawnPoint } from "./map.js";
 import {
   lanePoint, MAX_OBSTACLES, OBSTACLE_KEEP_GAP, OBSTACLE_MAX_LANE, OBSTACLE_SEGMENT, obstacleInput, obstacleSpawnSpeed, rollObstacle,
@@ -15,24 +17,14 @@ import {
   ensureRoadAround, getRoad, isOnRoad, pruneRoad, roadEnd, ROAD_RADIUS, START_STRAIGHT_LENGTH, type Road, type RoadSample,
 } from "./road.js";
 
-const { Bodies, Body, Composite, Engine } = Matter;
+const { Bodies, Composite, Engine } = Matter;
 
 /**
  * car-roquelike's world, run identically by the server (authoritative) and by the client
- * (prediction + replay): cars, road, rounds and elimination; how a car drives is `handling.ts`.
- * Deterministic: a function of (world, inputs, step size) only — no clocks, randomness, or
- * outside reads.
+ * (prediction + replay): the shared car physics (`../cars/world.ts`) plus road, obstacles, rounds
+ * and elimination. Deterministic: a function of (world, inputs, step size) only — no clocks,
+ * randomness, or outside reads.
  */
-
-/** A car's full dynamic state as plain numbers (what the server replicates). */
-export interface CarSnapshot {
-  x: number;
-  y: number;
-  angle: number;
-  vx: number;
-  vy: number;
-  av: number;
-}
 
 /** An obstacle car in the world (see obstacles.ts). */
 export interface ObstacleCar extends ObstacleTraits {
@@ -41,10 +33,7 @@ export interface ObstacleCar extends ObstacleTraits {
   slot: number;
 }
 
-export interface CarWorld {
-  engine: Matter.Engine;
-  /** Car bodies by player id (sessionId). */
-  cars: Map<string, Matter.Body>;
+export interface CarWorld extends CarPhysics {
   /** Each car's seat (spawn point), by player id: the running start places cars by it. */
   seats: Map<string, number>;
   /** The road: decides where cars are on dirt, and the destruction. Set per round. */
@@ -63,19 +52,17 @@ export interface CarWorld {
 export const DEFAULT_ROAD_SEED = 1;
 
 export function createCarWorld(road: Road = getRoad(DEFAULT_ROAD_SEED)): CarWorld {
-  const engine = Engine.create({ gravity: { x: 0, y: 0, scale: 0 } });
+  const physics = createCarPhysics();
   const blocks = MAP_BLOCKS.map(b => Bodies.rectangle(b.x, b.y, b.width, b.height, { isStatic: true }));
-  Composite.add(engine.world, blocks);
+  Composite.add(physics.engine.world, blocks);
   return {
-    engine, cars: new Map(), seats: new Map(), road, frontS: 0, obstacles: new Map(),
+    ...physics, seats: new Map(), road, frontS: 0, obstacles: new Map(),
     obstacleSegment: FIRST_OBSTACLE_SEGMENT, obstacleWeights: DEFAULT_OBSTACLE_WEIGHT_STEPS,
   };
 }
 
 export function destroyCarWorld(world: CarWorld): void {
-  Composite.clear(world.engine.world, false, true);
-  Engine.clear(world.engine);
-  world.cars.clear();
+  destroyCarPhysics(world);
   world.seats.clear();
   world.obstacles.clear();
 }
@@ -109,32 +96,13 @@ const scratchSpawnPoint: SpawnPoint = { x: 0, y: 0, angle: 0 };
  * running start: on its spawn point for the world's road, already at top speed.
  */
 export function addCar(world: CarWorld, id: string, seat: number, snapshot?: CarSnapshot): Matter.Body {
-  removeCar(world, id);
-  const body = createCarBody(world, `car:${id}`, snapshot ?? runningStartPose(seat, world.road.seed, 0, scratchPose));
-  world.cars.set(id, body);
+  const body = placeCar(world, id, snapshot ?? runningStartPose(seat, world.road.seed, 0, scratchPose));
   world.seats.set(id, seat);
   return body;
 }
 
-/** A car body (players' and obstacles' alike) in the world, at a snapshot. */
-function createCarBody(world: CarWorld, label: string, snapshot: CarSnapshot): Matter.Body {
-  const body = Bodies.rectangle(snapshot.x, snapshot.y, CAR_LENGTH, CAR_WIDTH, {
-    // Drag, grip and top speed are forces from driveCar
-    frictionAir: 0,
-    friction: 0.05,
-    restitution: CAR_RESTITUTION,
-    label,
-  });
-  writeCar(body, snapshot);
-  Composite.add(world.engine.world, body);
-  return body;
-}
-
 export function removeCar(world: CarWorld, id: string): void {
-  const body = world.cars.get(id);
-  if (!body) return;
-  Composite.remove(world.engine.world, body);
-  world.cars.delete(id);
+  removeCarBody(world, id);
   world.seats.delete(id);
 }
 
@@ -165,14 +133,14 @@ export function clearObstacles(world: CarWorld): void {
 /** Obstacles spawn after the first straight (the running start's). */
 export const FIRST_OBSTACLE_SEGMENT = Math.ceil(START_STRAIGHT_LENGTH / OBSTACLE_SEGMENT);
 /** Obstacles only spawn this far before the end of the road in play (they aim further along it). */
-const SPAWN_END_MARGIN = 500;
+const SPAWN_END_MARGIN = 225;
 /** No obstacle spawns this close to another car. */
 const SPAWN_CLEARANCE = 2 * CAR_LENGTH;
 /**
  * No wrong-way obstacle spawns with a car coming at it in its corridor closer than this: at the
  * closing speed (up to ~top speed plus its own), a car needs about this much to swerve around it.
  */
-const ONCOMING_SPAWN_CLEARANCE = 500;
+const ONCOMING_SPAWN_CLEARANCE = 225;
 /**
  * Obstacles further than this from the camera are removed (a safety net: they normally stay on
  * the road, ahead of the front, until the front gets them).
@@ -322,11 +290,7 @@ export function stepCarWorld(
     for (const obstacle of world.obstacles.values()) bodies.push(obstacle.body);
   }
   for (let i = 0; i < subSteps; i++) {
-    for (const [id, body] of world.cars) {
-      const input = inputs.get(id);
-      const controls = input ? resolveCarControls(body.angle, input, scratchControls) : undefined;
-      driveCar(body, controls, topSpeed(body), subDtMs);
-    }
+    drivePlayerCars(world, inputs, topSpeed, subDtMs);
     for (const obstacle of world.obstacles.values()) {
       const { body } = obstacle;
       const input = obstacleInput(road, frontS, body, obstacle, bodies, players, scratchInput);
@@ -382,21 +346,4 @@ export function stepCarRound(
 export function maintainRoad(world: CarWorld, frontS: number): void {
   ensureRoadAround(world.road, frontS);
   pruneRoad(world.road, frontS);
-}
-
-export function readCar(body: Matter.Body, out: CarSnapshot = { x: 0, y: 0, angle: 0, vx: 0, vy: 0, av: 0 }): CarSnapshot {
-  out.x = body.position.x;
-  out.y = body.position.y;
-  out.angle = body.angle;
-  out.vx = body.velocity.x;
-  out.vy = body.velocity.y;
-  out.av = body.angularVelocity;
-  return out;
-}
-
-export function writeCar(body: Matter.Body, snapshot: CarSnapshot): void {
-  Body.setPosition(body, { x: snapshot.x, y: snapshot.y });
-  Body.setAngle(body, snapshot.angle);
-  Body.setVelocity(body, { x: snapshot.vx, y: snapshot.vy });
-  Body.setAngularVelocity(body, snapshot.av);
 }

@@ -5,7 +5,6 @@ import type appConfig from "../src/server/app.config.js";
 import { testServer } from "./server.js";
 import { GameSelectionRoomState } from "../src/server/rooms/schema/MiniGameRoomState.js";
 import { DEFAULT_DOT_COLOR, MAX_PLAYERS_PER_ROOM, SANDBOX_CPU_PLAYERS } from "../src/shared/constants.js";
-import { MINI_GAMES } from "../src/shared/games.js";
 
 /** Resolves once `condition` holds (the server handles messages asynchronously). */
 async function waitUntil(condition: () => boolean, timeoutMs = 2000) {
@@ -18,7 +17,8 @@ async function waitUntil(condition: () => boolean, timeoutMs = 2000) {
 
 describe("sandbox room", () => {
   let colyseus: ColyseusTestServer<typeof appConfig>;
-  const game = MINI_GAMES[1].id;
+  /** A placeholder game: the test uses its dot color. */
+  const game = "placeholder-1";
 
   before(async () => colyseus = await testServer());
 

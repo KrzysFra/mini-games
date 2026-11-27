@@ -1,7 +1,7 @@
 import { GameObjects, Geom, Math as PMath, type Scene } from 'phaser'
 import { CHUNK_SIZE, chunkBreakS, chunkHash, chunkIndex } from '@shared/games/car-roquelike/destruction'
 import { isOnRoad, type Road } from '@shared/games/car-roquelike/road'
-import { COLOR_DIRT, COLOR_ROAD } from './RoadView'
+import { COLOR_DIRT, COLOR_ROAD } from '../cars/ground'
 
 /** The void the world collapses into. */
 const COLOR_VOID = 0x0a0807
@@ -9,10 +9,10 @@ const COLOR_CRACK = 0x14100c
 /**
  * The crumbling edge is a pure function of the front's position: a chunk shows cracks for the last
  * CRACK_LEAD units of front travel before it breaks, then falls (shrinks, spins, darkens) over the
- * next FALL_DISTANCE units. At 90% top speed the front covers ~750 units/s.
+ * next FALL_DISTANCE units. At 95% top speed the front covers ~375 units/s.
  */
-const CRACK_LEAD = 300
-const FALL_DISTANCE = 300
+const CRACK_LEAD = 135
+const FALL_DISTANCE = 135
 /** How far a falling chunk spins by the time it's gone, at most (radians). */
 const FALL_SPIN = 1.2
 

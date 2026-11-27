@@ -18,7 +18,7 @@ const { Body } = Matter;
  */
 
 /** Front and rear axle distance from the car's center, along its length. */
-export const CAR_AXLE_OFFSET = 14;
+export const CAR_AXLE_OFFSET = 6.3;
 const WHEELBASE = 2 * CAR_AXLE_OFFSET;
 
 /**
@@ -33,12 +33,12 @@ export const CAR_MAX_WHEEL_ANGLE = (35 * Math.PI) / 180;
 /**
  * Tyre grip, per axle: a sideways force at the axle that cancels `CAR_TYRE_GAIN` of the axle's
  * sideways speed per step, capped so one axle changes the car's speed by at most
- * `CAR_AXLE_GRIP_MAX` per step (both together: twice that; cornering at top speed needs ≈ 0.85).
+ * `CAR_AXLE_GRIP_MAX` per step (both together: twice that; cornering at top speed needs ≈ 0.38).
  */
 export const CAR_TYRE_GAIN = 0.5;
-export const CAR_AXLE_GRIP_MAX = 0.6;
+export const CAR_AXLE_GRIP_MAX = 0.27;
 /** Rear axle grip cap with the handbrake on (locked rear wheels slide: the tail swings out). */
-export const CAR_HANDBRAKE_REAR_GRIP_MAX = 0.08;
+export const CAR_HANDBRAKE_REAR_GRIP_MAX = 0.036;
 
 /**
  * Sliding tyres hold less than gripping ones (kinetic < static friction): between these sideways
@@ -46,8 +46,8 @@ export const CAR_HANDBRAKE_REAR_GRIP_MAX = 0.08;
  * cornering stays below the start; a hit pushes axles past it, so the car slides and spins until
  * it slows its slide. From the velocity alone, so there's no extra state to replicate.
  */
-export const CAR_SLIDE_START = 1.5;
-export const CAR_SLIDE_FULL = 4;
+export const CAR_SLIDE_START = 0.675;
+export const CAR_SLIDE_FULL = 1.8;
 export const CAR_SLIDE_GRIP_SHARE = 0.35;
 
 /**

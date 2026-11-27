@@ -1,5 +1,6 @@
 import { CAR_AUTO_HANDBRAKE_ANGLE, CAR_INPUT_DEADZONE, CAR_STEER_FULL_ANGLE } from "./constants.js";
 import { INPUT_BUTTONS } from "../../constants.js";
+import type { GameInputLike } from "../../local-players.js";
 
 /**
  * One player's controls for a tick: the direction they want to drive in, in world space (+x right,
@@ -22,13 +23,6 @@ export interface CarControls {
   throttle: number;
   brake: boolean;
   handbrake: boolean;
-}
-
-/** The wire input every mini-game shares (the server's `GameInput`), structurally. */
-export interface GameInputLike {
-  x: number;
-  y: number;
-  buttons: number;
 }
 
 export const clamp = (value: number, min: number, max: number) =>

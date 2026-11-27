@@ -1,5 +1,4 @@
 import { NAME_MAX_LENGTH } from "./constants.js";
-import type { GameInputLike } from "./games/car-roquelike/controls.js";
 
 /**
  * Local players: one connection (a browser tab) has `MAX_LOCAL_PLAYERS` controller slots
@@ -9,6 +8,13 @@ import type { GameInputLike } from "./games/car-roquelike/controls.js";
  * Games are tied to the slot, not to a pad: whichever pad fills the slot controls that player.
  */
 export const MAX_LOCAL_PLAYERS = 4;
+
+/** One player's slot of the wire input every mini-game shares (the server's `GameInput`), structurally. */
+export interface GameInputLike {
+  x: number;
+  y: number;
+  buttons: number;
+}
 
 /** The room-wide id of a connection's local player (the key in `players`, `cars`, ...). */
 export const localPlayerId = (sessionId: string, slot: number): string =>

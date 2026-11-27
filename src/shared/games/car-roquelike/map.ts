@@ -1,4 +1,4 @@
-import { CAR_LENGTH } from "./constants.js";
+import { CAR_LENGTH } from "../cars/constants.js";
 import { CHUNK_JITTER, chunkHash } from "./destruction.js";
 
 /** An axis-aligned static rectangle, by its center. */
@@ -29,7 +29,9 @@ export const MAP_BLOCKS: readonly MapBlock[] = [...BUILDINGS];
  * before the stagger (`spawnPoint`). During the running start the cars drive at top speed and the
  * front follows at `DESTRUCTION_SPEED`, so they slowly pull away from it.
  */
-const SPAWN_HEAD_START = CHUNK_JITTER + 150;
+const SPAWN_HEAD_START = CHUNK_JITTER + 67.5;
+/** Distance between neighbouring spawn slots, across and between the rows. */
+const SPAWN_SPACING = 45;
 
 /**
  * The base slot per seat (`MAX_PLAYERS_PER_ROOM`): two rows of four on the road's first piece
@@ -38,12 +40,12 @@ const SPAWN_HEAD_START = CHUNK_JITTER + 150;
  * physics.ts).
  */
 export const SPAWN_POINTS: readonly SpawnPoint[] = Array.from({ length: 8 }, (_, i) => ({
-  x: ((i % 4) - 1.5) * 100,
-  y: -SPAWN_HEAD_START - Math.floor(i / 4) * 100,
+  x: ((i % 4) - 1.5) * SPAWN_SPACING,
+  y: -SPAWN_HEAD_START - Math.floor(i / 4) * SPAWN_SPACING,
   angle: -Math.PI / 2,
 }));
 
-/** Each round every slot moves up the road by a random 1..2 car lengths (the rows, 100 apart, stay apart). */
+/** Each round every slot moves up the road by a random 1..2 car lengths (the rows, `SPAWN_SPACING` apart, stay apart). */
 export const SPAWN_STAGGER_MIN = CAR_LENGTH;
 export const SPAWN_STAGGER_MAX = 3 * CAR_LENGTH;
 

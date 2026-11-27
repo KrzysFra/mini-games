@@ -1,9 +1,8 @@
 import type { InputAPI, StepContext } from "colyseus";
-import { MAX_PLAYERS_PER_ROOM } from "../../../shared/constants.js";
-import { toCarInput, type CarInput, type GameInputLike } from "../../../shared/games/car-roquelike/controls.js";
-import { localPlayerId, MAX_LOCAL_PLAYERS, slotInput } from "../../../shared/local-players.js";
+import type { CarInput } from "../../../shared/games/cars/controls.js";
+import { readCar } from "../../../shared/games/cars/world.js";
 import {
-  addCar, clearObstacles, createCarWorld, destroyCarWorld, maintainRoad, readCar, removeCar, runningStartPose,
+  addCar, clearObstacles, createCarWorld, destroyCarWorld, maintainRoad, removeCar, runningStartPose,
   spawnObstacles, stepCarRound, type CarWorld,
 } from "../../../shared/games/car-roquelike/physics.js";
 import { destructionFrontS } from "../../../shared/games/car-roquelike/destruction.js";
@@ -13,6 +12,7 @@ import { WIN_FADE_TICKS, WIN_TEXT_TICKS } from "../../../shared/games/car-roquel
 import {
   Car, ObstacleCar, type GameInput, type GameSelectionRoomState,
 } from "../../rooms/schema/MiniGameRoomState.js";
+import { freeSeat, takeCarInputs } from "../cars/playerCars.js";
 import type { ServerMiniGame } from "../types.js";
 
 /**
@@ -25,8 +25,7 @@ export class CarRoquelikeSim implements ServerMiniGame {
   private world: CarWorld = createCarWorld();
   private inputs = new Map<string, CarInput>();
   private eliminated: string[] = [];
-  /** Scratch: one local player's slot of a connection's input. */
-  private wire: GameInputLike = { x: 0, y: 0, buttons: 0 };
+  private isDriving = (id: string) => this.world.cars.has(id);
   /** The most cars this round has had: a winner is only declared in a round of two or more. */
   private roundCars = 0;
 
@@ -45,7 +44,7 @@ export class CarRoquelikeSim implements ServerMiniGame {
   addPlayer(sessionId: string) {
     if (this.state.cars.has(sessionId)) { return; }
 
-    const seat = this.freeSeat();
+    const seat = freeSeat(this.state.cars);
     // Joining during the running start: alongside the others (later, where they took over)
     const body = addCar(this.world, sessionId, seat, runningStartPose(seat, this.state.roadSeed, this.state.carRoundTick));
     this.state.cars.set(sessionId, new Car({ ...readCar(body), inX: 0, inY: 0, inButtons: 0, seat }));
@@ -60,31 +59,8 @@ export class CarRoquelikeSim implements ServerMiniGame {
   }
 
   step(ctx: StepContext, inputs: InputAPI<GameInput>) {
-    // A shared world: exactly one input per connection per tick (an empty tick repeats the last
-    // one, see the room's `idle` policy), so the server's ack matches what it simulated; it holds
-    // a slot per local player. Eliminated players keep sending, and their inputs are consumed too
-    // so their acks keep advancing.
-    for (const [owner, player] of this.state.players) {
-      if (player.slot !== 0) { continue; }
-      const input = inputs.get(owner).next();
-      for (let slot = 0; slot < MAX_LOCAL_PLAYERS; slot++) {
-        const id = localPlayerId(owner, slot);
-        const car = this.state.cars.get(id);
-        if (!car) { continue; }
-        if (input && this.world.cars.has(id)) {
-          const wire = slotInput(input, slot, this.wire);
-          this.inputs.set(id, toCarInput(wire, this.inputs.get(id)));
-          car.inX = wire.x;
-          car.inY = wire.y;
-          car.inButtons = wire.buttons;
-        } else {
-          this.inputs.delete(id);
-          car.inX = 0;
-          car.inY = 0;
-          car.inButtons = 0;
-        }
-      }
-    }
+    // Eliminated cars (out of the world) get no input
+    takeCarInputs(this.state, inputs, this.inputs, this.isDriving);
 
     const frontS = destructionFrontS(this.state.carRoundTick);
     maintainRoad(this.world, frontS);
@@ -203,14 +179,5 @@ export class CarRoquelikeSim implements ServerMiniGame {
     // The old road's obstacles go with it; the new road's spawn as it comes into play
     clearObstacles(this.world);
     this.state.obstacles.clear();
-  }
-
-  /** The lowest seat no car uses (seats pick spawn points and colors). */
-  private freeSeat(): number {
-    const taken = new Set([...this.state.cars.values()].map(car => car.seat));
-    for (let seat = 0; seat < MAX_PLAYERS_PER_ROOM; seat++) {
-      if (!taken.has(seat)) { return seat; }
-    }
-    return taken.size;
   }
 }

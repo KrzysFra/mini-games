@@ -1,25 +1,15 @@
 import { GameObjects, Geom, Math as PMath, type Scene } from 'phaser'
 import { ROAD_WIDTH } from '@shared/games/car-roquelike/constants'
 import { piecesInPlay, pointOnPiece, roadTail, type Road, type RoadPiece } from '@shared/games/car-roquelike/road'
+import {
+  COLOR_ROAD, COLOR_ROAD_CENTER, COLOR_ROAD_EDGE, DASH_LENGTH, DASH_SPACING, DASH_WIDTH, DIRT_TEXTURE, DIRT_TILE, DIRT_TILE_SCALE,
+  EDGE_LINE_INSET, EDGE_LINE_WIDTH, ensureDirtTexture,
+} from '../cars/ground'
 
-export const COLOR_DIRT = 0x6b4f33
-export const COLOR_ROAD = 0x3a3d42
-const COLOR_ROAD_EDGE = 0xe8e8e8
-const COLOR_ROAD_CENTER = 0xe0c068
-/** Size of the repeating dirt texture. */
-const DIRT_TILE = 256
-const DIRT_TEXTURE = 'car-roquelike-dirt'
-/** Edge lines: this thick, this far in from the road's edge. */
-const EDGE_LINE_WIDTH = 8
-const EDGE_LINE_INSET = 12
-/** Dashed center line: one dash of DASH_LENGTH × DASH_WIDTH every DASH_SPACING. */
-const DASH_LENGTH = 100
-const DASH_WIDTH = 8
-const DASH_SPACING = 200
 /** Corners are drawn as polygons with a point every this many units along the road. */
-const ROAD_DRAW_STEP = 40
+const ROAD_DRAW_STEP = 18
 /** The piece being deleted is redrawn (cut at the deletion line) whenever the line moved this far. */
-const ROAD_REDRAW_STEP = 20
+const ROAD_REDRAW_STEP = 9
 
 /** A road piece being drawn: its Graphics, bounds for culling, and where along the road it's drawn from. */
 interface DrawnPiece {
@@ -48,8 +38,8 @@ export class RoadView {
   private nextPiece = 0
 
   constructor(private scene: Scene, parent: GameObjects.Layer) {
-    if (!scene.textures.exists(DIRT_TEXTURE)) this.createDirtTexture()
-    this.dirt = scene.add.tileSprite(0, 0, DIRT_TILE, DIRT_TILE, DIRT_TEXTURE).setOrigin(0)
+    ensureDirtTexture(scene)
+    this.dirt = scene.add.tileSprite(0, 0, DIRT_TILE, DIRT_TILE, DIRT_TEXTURE).setOrigin(0).setTileScale(DIRT_TILE_SCALE)
     this.layer = scene.add.layer()
     parent.add([this.dirt, this.layer])
   }
@@ -92,11 +82,10 @@ export class RoadView {
 
   /** Fit the dirt to the camera's view and only render the road pieces in it. */
   updateView(view: Geom.Rectangle) {
-    // The dirt covers the view plus a margin; its pattern stays fixed to the world
+    // The dirt covers the view plus a margin; it moves in whole tiles, so its pattern stays fixed to the world
     const x = Math.floor((view.x - DIRT_TILE) / DIRT_TILE) * DIRT_TILE
     const y = Math.floor((view.y - DIRT_TILE) / DIRT_TILE) * DIRT_TILE
     this.dirt.setPosition(x, y).setSize(view.width + DIRT_TILE * 3, view.height + DIRT_TILE * 3)
-    this.dirt.setTilePosition(x, y)
 
     for (const drawn of this.pieces) drawn.graphics.setVisible(Geom.Rectangle.Overlaps(view, drawn.bounds))
   }
@@ -154,22 +143,6 @@ export class RoadView {
       minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y)
     }
     drawn.bounds.setTo(minX, minY, maxX - minX, maxY - minY)
-  }
-
-  /** A tileable dirt texture: brown with speckles from a fixed pattern (same look every time). */
-  private createDirtTexture() {
-    const g = this.scene.make.graphics({}, false)
-    g.fillStyle(COLOR_DIRT).fillRect(0, 0, DIRT_TILE, DIRT_TILE)
-    const speckles = [0x5a4129, 0x7d6042, 0x4e3823, 0x86694a]
-    let seed = 12345
-    const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
-    for (let i = 0; i < 260; i++) {
-      const size = 3 + next() * 7
-      g.fillStyle(speckles[i % speckles.length])
-        .fillRect(Math.floor(next() * (DIRT_TILE - size)), Math.floor(next() * (DIRT_TILE - size)), size, size)
-    }
-    g.generateTexture(DIRT_TEXTURE, DIRT_TILE, DIRT_TILE)
-    g.destroy()
   }
 }
 

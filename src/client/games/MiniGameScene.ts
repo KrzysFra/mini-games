@@ -1,6 +1,12 @@
 import { Scene, Types } from 'phaser'
 import type { Room } from '@colyseus/sdk'
 import { currentRoom, leaveCurrentRoom } from '@core/session'
+import { claimPadY } from '../scenes/ControllerButtonIndicator'
+
+/** On the game's DOM container while a mini-game runs: hides the gamepad box (`style.css`). */
+const MINI_GAME_CLASS = 'mini-game-running'
+/** Mini-game scenes currently running (between their create and shutdown/destroy). */
+let runningMiniGames = 0
 
 /** The room state fields every mini-game relies on. */
 export interface MiniGameParentInteface {
@@ -70,10 +76,13 @@ export abstract class MiniGameParent<TState extends MiniGameParentInteface = Min
     room.onReconnect(onReconnect)
     room.onLeave(onLeave)
 
+    const leaveGameMode = this.enterGameMode()
+
     let disposed = false
     this.removeRoomHandlers = () => {
       if (disposed) return
       disposed = true
+      leaveGameMode()
       room.onStateChange.remove(onStateChange)
       room.onDrop.remove(onDrop)
       room.onReconnect.remove(onReconnect)
@@ -89,6 +98,24 @@ export abstract class MiniGameParent<TState extends MiniGameParentInteface = Min
 
     this.createGame()
     this.onRoomState()
+  }
+
+  /**
+   * While a mini-game runs, the menus' controller helpers are off: the gamepad box is hidden
+   * (`MINI_GAME_CLASS` on the DOM container, `style.css`) and Y never opens the controller setup
+   * screen (claimed on every pad), so games can use Y. Returns the way back.
+   */
+  private enterGameMode(): () => void {
+    const container = this.game.domContainer
+    // Counted: a game scene starting another may run its create before the old one's shutdown
+    runningMiniGames++
+    container?.classList.add(MINI_GAME_CLASS)
+    const releaseY = claimPadY(() => true)
+    return () => {
+      runningMiniGames--
+      if (runningMiniGames === 0) container?.classList.remove(MINI_GAME_CLASS)
+      releaseY()
+    }
   }
 
   private onRoomState() {

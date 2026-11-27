@@ -3,7 +3,7 @@ import { MAX_PLAYERS_PER_ROOM, SANDBOX_CPU_PLAYERS, TICK_RATE } from '@shared/co
 import { destructionFrontS } from '@shared/games/car-roquelike/destruction'
 import { cameraCenter, VIEW_HALF_HEIGHT, VIEW_HALF_WIDTH } from '@shared/games/car-roquelike/camera'
 import { getRoad, roadDistanceAt, roadPointAt, type Road } from '@shared/games/car-roquelike/road'
-import type { GameInputLike } from '@shared/games/car-roquelike/controls'
+import type { GameInputLike } from '@shared/local-players'
 import { client } from '@core/network'
 
 /** The fields of the room state a CPU driver reads (from its own connection's copy). */
@@ -31,20 +31,20 @@ interface Personality {
 }
 
 const PERSONALITIES: Personality[] = [
-  { lane: -80, aggression: 0.15 },
-  { lane: 80, aggression: 0.7 },
+  { lane: -36, aggression: 0.15 },
+  { lane: 36, aggression: 0.7 },
 ]
 
 /** Aims at the road this far ahead, plus more the faster it goes. */
-const LOOKAHEAD_BASE = 220
+const LOOKAHEAD_BASE = 99
 const LOOKAHEAD_PER_SPEED = 18
 /** Slow weave around its lane, so it doesn't drive a perfect line. */
-const WEAVE_AMPLITUDE = 60
+const WEAVE_AMPLITUDE = 27
 const WEAVE_RATE = 0.04
 /** Cars ahead within this distance get rammed (by `aggression`). */
-const RAM_RANGE = 350
+const RAM_RANGE = 157.5
 /** How far inside the camera's view CPUs keep (it reacts to state that's a little old). */
-const VIEW_MARGIN = 350
+const VIEW_MARGIN = 157.5
 /** The least throttle a CPU drops to near the view's edge (it still needs some to steer). */
 const MIN_EDGE_THROTTLE = 0.3
 /** How often a tab checks whether the room is short of CPU drivers. */
