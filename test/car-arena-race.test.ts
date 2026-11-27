@@ -10,6 +10,20 @@ import { CAR_LENGTH, CAR_MAX_SPEED, CAR_WIDTH, DIRT_SPEED_FACTOR } from "../src/
 import { isOnRoad, ROAD_WIDTH } from "../src/shared/games/car-arena-race/arena.js";
 import { rollSpawnPoses, SPAWN_RADIUS } from "../src/shared/games/car-arena-race/spawn.js";
 import { arenaMap, ARENA_MAPS, DEFAULT_ARENA_MAP } from "../src/shared/games/car-arena-race/maps.js";
+import {
+  CIRCLE_RADIUS, createCircleState, drivableShare, isInCircle, MIN_DRIVABLE_SHARE, rollCircle, stepCircles, type Point,
+} from "../src/shared/games/car-arena-race/circles.js";
+import { COUNTDOWN_TICKS, START_LIVES, WIN_FADE_TICKS, WIN_TEXT_TICKS } from "../src/shared/games/car-arena-race/round.js";
+import type { CarArenaRaceSim } from "../src/server/games/car-arena-race/CarArenaRaceSim.js";
+import type { Room } from "colyseus";
+import { CpuDriver, cpuTarget, NavGrid } from "../src/server/games/car-arena-race/CpuDriver.js";
+import { stepArena } from "../src/shared/games/car-arena-race/arena.js";
+import { setBuildingBodies } from "../src/shared/games/car-arena-race/building.js";
+import { createCarPhysics, placeCar } from "../src/shared/games/cars/world.js";
+import { PHYSICS_STEP_MS, PHYSICS_SUBSTEPS } from "../src/shared/games/cars/constants.js";
+
+/** The room's running car-arena-race simulation. */
+const simOf = (room: Room) => (room as unknown as { activeGame: CarArenaRaceSim }).activeGame;
 
 const GAME = "car-arena-race";
 
@@ -74,6 +88,117 @@ describe("car-arena-race", () => {
     });
   });
 
+  describe("circles", () => {
+    const map = arenaMap(undefined);
+    const far = { x: 10_000, y: 10_000 };
+
+    it("rolls green circles on the screen, at least half on drivable ground, on every map", () => {
+      for (const each of Object.values(ARENA_MAPS)) {
+        const random = seededRandom(3);
+        for (let i = 0; i < 30; i++) {
+          const circle = rollCircle(each, random);
+          if (circle.x === each.spawn.x && circle.y === each.spawn.y) continue; // (a map with no spot at all)
+          assert.ok(Math.abs(circle.x) <= 960 - CIRCLE_RADIUS && Math.abs(circle.y) <= 540 - CIRCLE_RADIUS, `${each.name}: on screen`);
+          assert.ok(drivableShare(each, circle.x, circle.y) >= MIN_DRIVABLE_SHARE, `${each.name}: drivable`);
+        }
+      }
+    });
+
+    /** The circles' state with a green circle at `green`, for cars at the given spots. */
+    const setup = (green: Point) => {
+      const state = createCircleState();
+      state.green = green;
+      return state;
+    };
+
+    it("turns the reached green circle orange, a new green one elsewhere, everyone else in danger", () => {
+      const green = { x: 0, y: 0 };
+      const state = setup(green);
+      const cars = new Map([["a", { x: 0, y: 0 }], ["b", far], ["c", far]]);
+      const hits = stepCircles(state, map, cars, seededRandom(1));
+      assert.deepStrictEqual([...hits], []);
+      assert.deepStrictEqual(state.orange, green);
+      assert.deepStrictEqual([...state.danger].sort(), ["b", "c"]);
+      assert.ok(state.green && !isInCircle(green, state.green.x, state.green.y), "a new green circle elsewhere");
+    });
+
+    it("takes a life from the last car in danger, and the orange circle goes", () => {
+      const state = setup({ x: 0, y: 0 });
+      const cars = new Map([["a", { x: 0, y: 0 }], ["b", far], ["c", far]]);
+      stepCircles(state, map, cars, seededRandom(1));
+      cars.set("a", far);
+      cars.set("b", { x: 10, y: 0 });
+      const hits = stepCircles(state, map, cars, seededRandom(1));
+      assert.deepStrictEqual([...hits], ["c"]);
+      assert.strictEqual(state.orange, undefined);
+      assert.strictEqual(state.danger.size, 0);
+    });
+
+    it("takes a life from everyone in danger when the green circle is reached first", () => {
+      const state = setup({ x: 0, y: 0 });
+      const cars = new Map([["a", { x: 0, y: 0 }], ["b", far], ["c", far], ["d", far]]);
+      stepCircles(state, map, cars, seededRandom(1));
+      const green = state.green;
+      cars.set("a", far);
+      cars.set("b", { ...green });
+      const hits = stepCircles(state, map, cars, seededRandom(1));
+      assert.deepStrictEqual([...hits].sort(), ["b", "c", "d"], "everyone in danger, even the one who reached it");
+      assert.deepStrictEqual(state.orange, green);
+      assert.deepStrictEqual([...state.danger].sort(), ["a", "c", "d"]);
+    });
+
+    it("with two cars: the one left behind loses a life right away", () => {
+      const state = setup({ x: 0, y: 0 });
+      const cars = new Map([["a", { x: 0, y: 0 }], ["b", far]]);
+      assert.deepStrictEqual([...stepCircles(state, map, cars, seededRandom(1))], ["b"]);
+      assert.strictEqual(state.orange, undefined);
+    });
+
+    it("keeps cars that reach the green circle together out of danger", () => {
+      const state = setup({ x: 0, y: 0 });
+      const cars = new Map([["a", { x: 0, y: 0 }], ["b", { x: 20, y: 0 }], ["c", far], ["d", far]]);
+      stepCircles(state, map, cars, seededRandom(1));
+      assert.deepStrictEqual([...state.danger].sort(), ["c", "d"]);
+    });
+  });
+
+  describe("CPU drivers", () => {
+    it("drive to the green circle, around buildings and over dirt", () => {
+      const map = arenaMap(undefined);
+      const walled = { ...map, buildings: [{ x: 300, y: 0, width: 60, height: 600, angle: 0 }] };
+      for (const target of [{ x: 600, y: 0 }, { x: -700, y: 300 }, { x: 0, y: -400 }]) {
+        const physics = createCarPhysics();
+        setBuildingBodies(physics, walled.buildings);
+        const body = placeCar(physics, "cpu", { x: 0, y: 0, angle: Math.PI, vx: 0, vy: 0, av: 0 });
+        const driver = new CpuDriver(new NavGrid(walled), seededRandom(1));
+        const input = { dirX: 0, dirY: 0 };
+        const inputs = new Map([["cpu", input]]);
+        let reached = false;
+        for (let tick = 0; tick < 20 * TICK_RATE && !reached; tick++) {
+          driver.drive(body, { green: target, orange: undefined, danger: false }, input);
+          stepArena(walled, physics, inputs, PHYSICS_SUBSTEPS, PHYSICS_STEP_MS);
+          reached = isInCircle(target, body.position.x, body.position.y);
+        }
+        assert.ok(reached, `reached (${target.x}, ${target.y}); ended at (${body.position.x.toFixed(0)}, ${body.position.y.toFixed(0)})`);
+      }
+    });
+
+    it("head for the orange circle while in danger, else the green one", () => {
+      const green = { x: 1, y: 1 };
+      const orange = { x: 2, y: 2 };
+      assert.strictEqual(cpuTarget({ green, orange, danger: true }), orange);
+      assert.strictEqual(cpuTarget({ green, orange, danger: false }), green);
+      assert.strictEqual(cpuTarget({ green: undefined, orange: undefined, danger: false }), undefined);
+    });
+
+    it("plan paths around buildings", () => {
+      const map = { ...arenaMap(undefined), buildings: [{ x: 0, y: 0, width: 100, height: 400, angle: 0 }] };
+      const path = new NavGrid(map).path({ x: -200, y: 0 }, { x: 200, y: 0 });
+      assert.ok(path && path.length > 2);
+      assert.ok(path.every(p => !(Math.abs(p.x) <= 50 && Math.abs(p.y) <= 200)), "never through the building");
+    });
+  });
+
   describe("room", () => {
     let colyseus: ColyseusTestServer<typeof appConfig>;
 
@@ -83,12 +208,17 @@ describe("car-arena-race", () => {
       await colyseus.cleanup();
     });
 
-    /** A `my_room` with two players (the second one with two local players), car-arena-race started. */
-    const startGame = async () => {
+    /**
+     * A `my_room` with two players (the second one with two local players), car-arena-race started;
+     * without CPUs unless `cpus`.
+     */
+    const startGame = async (cpus = false) => {
       const room = await colyseus.createRoom<GameSelectionRoomState>("my_room", {});
       const client1 = await colyseus.connectTo(room, { name: "Tester" });
       const client2 = await colyseus.connectTo(room, { name: "Tester2", localPlayers: [1, 2] });
       client1.send("selectGame", GAME);
+      await room.waitForNextMessage();
+      client1.send("setGameSettings", { game: GAME, settings: { cpus } });
       await room.waitForNextMessage();
       client1.send("setReady", true);
       client2.send("setReady", { slot: 1, ready: true });
@@ -114,6 +244,7 @@ describe("car-arena-race", () => {
       const car1 = room.state.cars.get(localPlayerId(client2.sessionId, 1));
       const car2 = room.state.cars.get(localPlayerId(client2.sessionId, 2));
       const start2 = { x: car2.x, y: car2.y };
+      simOf(room).setRoundTick(COUNTDOWN_TICKS);
 
       // Slot 1 drives away from the circle's center (clear of the other cars), until it's up to speed
       const input = client2.input();
@@ -131,15 +262,94 @@ describe("car-arena-race", () => {
       assert.ok(Math.hypot(car2.x - start2.x, car2.y - start2.y) < 1, "slot 2 (no input) stays put");
     });
 
+    it("holds every car still through the countdown, then the first green circle appears", async () => {
+      const { room, client1 } = await startGame();
+      const car = room.state.cars.get(client1.sessionId);
+      const start = { x: car.x, y: car.y };
+      const input = client1.input();
+      input.data.x = 1;
+      for (let i = 0; i < 10; i++) {
+        input.send();
+        await room.waitForNextSimulationTick();
+      }
+      assert.ok(room.state.carRoundTick < COUNTDOWN_TICKS);
+      assert.ok(Math.hypot(car.x - start.x, car.y - start.y) < 1e-3, "no driving in the countdown");
+      assert.strictEqual(room.state.greenShown, false, "no circle yet");
+
+      simOf(room).setRoundTick(COUNTDOWN_TICKS);
+      await room.waitForNextSimulationTick();
+      assert.strictEqual(room.state.greenShown, true, "the match has started");
+      for (let i = 0; i < 10; i++) {
+        input.send();
+        await room.waitForNextSimulationTick();
+      }
+      assert.ok(Math.hypot(car.vx, car.vy) > 0.1, "drives once the match is on");
+    });
+
+    it("explodes a car on its last life; the last car left wins, then a new round starts", async () => {
+      const { room, client1, client2 } = await startGame();
+      const sim = simOf(room);
+      const ids = [client1.sessionId, localPlayerId(client2.sessionId, 1), localPlayerId(client2.sessionId, 2)];
+      const car0 = room.state.cars.get(ids[0]);
+      assert.strictEqual(car0.lives, START_LIVES);
+      sim.loseLife(ids[0]);
+      assert.strictEqual(car0.lives, START_LIVES - 1);
+      assert.strictEqual(car0.eliminated, false);
+
+      for (const id of ids.slice(0, 2)) {
+        for (let i = 0; i < START_LIVES; i++) sim.loseLife(id);
+      }
+      assert.strictEqual(car0.eliminated, true, "exploded");
+      await room.waitForNextSimulationTick();
+      assert.strictEqual(room.state.carWinner, ids[2]);
+      assert.strictEqual(room.state.carWinnerName, "Tester2 3");
+      assert.strictEqual(room.state.greenShown, false, "no circles once won");
+
+      sim.setRoundTick(room.state.carWinTick + WIN_TEXT_TICKS + WIN_FADE_TICKS);
+      await room.waitForNextSimulationTick();
+      assert.strictEqual(room.state.carRound, 1);
+      assert.strictEqual(room.state.carWinner, "");
+      assert.ok(room.state.carRoundTick < COUNTDOWN_TICKS, "the countdown again");
+      for (const id of ids) {
+        const car = room.state.cars.get(id);
+        assert.strictEqual(car.eliminated, false);
+        assert.strictEqual(car.lives, START_LIVES);
+        assert.ok(Math.abs(Math.hypot(car.x, car.y) - SPAWN_RADIUS) < 1e-3, "back on the spawn circle");
+      }
+    });
+
+    it("fills every free seat with a CPU by default, none when it's off", async () => {
+      const { room } = await startGame(true);
+      assert.strictEqual(room.state.cars.size, MAX_PLAYERS_PER_ROOM);
+      const cpuIds = [...room.state.cars.keys()].filter(id => id.startsWith("cpu:"));
+      assert.strictEqual(cpuIds.length, MAX_PLAYERS_PER_ROOM - 3);
+      assert.strictEqual(new Set([...room.state.cars.values()].map(car => car.seat)).size, MAX_PLAYERS_PER_ROOM, "distinct seats");
+      assert.ok(cpuIds.every(id => !room.state.players.has(id)), "CPUs aren't players");
+
+      await colyseus.cleanup();
+      const { room: plain } = await startGame(false);
+      assert.strictEqual(plain.state.cars.size, 3);
+    });
+
+    it("lets a player joining a full game take a CPU's seat", async () => {
+      const { room } = await startGame(true);
+      simOf(room).addPlayer("newcomer");
+      assert.strictEqual(room.state.cars.size, MAX_PLAYERS_PER_ROOM);
+      assert.ok(room.state.cars.has("newcomer"));
+    });
+
     it("lets the creator pick a known map in the settings, and ignores unknown ones", async () => {
       const room = await colyseus.createRoom<GameSelectionRoomState>("my_room", {});
       const client = await colyseus.connectTo(room, { name: "Tester" });
       client.send("setGameSettings", { game: GAME, settings: { map: DEFAULT_ARENA_MAP } });
       await room.waitForNextMessage();
-      assert.deepStrictEqual(JSON.parse(room.state.gameSettings.get(GAME)), { map: DEFAULT_ARENA_MAP });
+      assert.deepStrictEqual(JSON.parse(room.state.gameSettings.get(GAME)), { map: DEFAULT_ARENA_MAP, cpus: true });
       client.send("setGameSettings", { game: GAME, settings: { map: "no-such-map" } });
       await room.waitForNextMessage();
-      assert.deepStrictEqual(JSON.parse(room.state.gameSettings.get(GAME)), { map: DEFAULT_ARENA_MAP }, "unchanged");
+      assert.deepStrictEqual(JSON.parse(room.state.gameSettings.get(GAME)), { map: DEFAULT_ARENA_MAP, cpus: true }, "unchanged");
+      client.send("setGameSettings", { game: GAME, settings: { map: DEFAULT_ARENA_MAP, cpus: false } });
+      await room.waitForNextMessage();
+      assert.deepStrictEqual(JSON.parse(room.state.gameSettings.get(GAME)), { map: DEFAULT_ARENA_MAP, cpus: false });
     });
 
     it("clears the cars when the game ends", async () => {

@@ -4,26 +4,11 @@ import {
 } from '@shared/games/car-arena-race/building'
 import { wrapAngle } from '@shared/games/cars/road-piece'
 
-/** The rotate handle sits this far beyond the building's top edge (its own -y side), on its middle. */
-export const ROTATE_HANDLE_OFFSET = 40
-/** The rotate handle's radius (also how close the pointer must be to grab it). */
-export const ROTATE_HANDLE_RADIUS = 16
 /** A corner handle is grabbed within this of the corner. */
 export const CORNER_GRAB = 14
-/** Turning by the handle with Shift held snaps the angle to this. */
-export const ROTATE_SNAP = Math.PI / 12
 
-/** A selected building's handle: a corner (resize) or the rotate handle. */
-export type BuildingHandle = CornerIndex | 'rotate'
-
-/** Where the rotate handle is: beyond the middle of the building's top edge. */
-export const rotateHandle = (building: MapBuilding): { x: number, y: number } =>
-  buildingToWorld(building, 0, -(building.height / 2 + ROTATE_HANDLE_OFFSET))
-
-/** The building's handle at (x, y): the rotate handle first, then the corners. */
-export function buildingHandleAt(building: MapBuilding, x: number, y: number): BuildingHandle | undefined {
-  const handle = rotateHandle(building)
-  if (Math.hypot(handle.x - x, handle.y - y) <= ROTATE_HANDLE_RADIUS) return 'rotate'
+/** The building's corner handle at (x, y), if any. */
+export function buildingHandleAt(building: MapBuilding, x: number, y: number): CornerIndex | undefined {
   const corner = buildingCorners(building).findIndex(at => Math.hypot(at.x - x, at.y - y) <= CORNER_GRAB)
   return corner < 0 ? undefined : corner as CornerIndex
 }
@@ -47,11 +32,30 @@ export function resizeFromCorner(building: MapBuilding, corner: CornerIndex, x: 
   return { ...building, x: center.x, y: center.y, width, height }
 }
 
-/** The building turned about its center so its rotate handle points at (x, y) (Shift: in `ROTATE_SNAP` steps). */
-export function rotateTowards(building: MapBuilding, x: number, y: number, snap: boolean): MapBuilding {
-  if (Math.hypot(x - building.x, y - building.y) < 1) return building
-  // The handle is on the building's -y side: its direction is the angle - 90°
-  let angle = Math.atan2(y - building.y, x - building.x) + Math.PI / 2
-  if (snap) angle = Math.round(angle / ROTATE_SNAP) * ROTATE_SNAP
-  return { ...building, angle: wrapAngle(angle) }
+/**
+ * The building pivoted about the corner opposite the dragged one (it stays where it is) so the dragged
+ * corner goes to (x, y): turned so that diagonal points at the pointer, and scaled evenly (aspect ratio
+ * kept) to reach it. The scale is clamped so both sizes stay within `MIN_BUILDING_SIZE..MAX_BUILDING_SIZE`
+ * (the angle still follows the pointer).
+ */
+export function pivotFromCorner(building: MapBuilding, corner: CornerIndex, x: number, y: number): MapBuilding {
+  const [su, sv] = CORNER_SIGNS[corner]
+  const fixed = buildingToWorld(building, -su * building.width / 2, -sv * building.height / 2)
+  const dx = x - fixed.x
+  const dy = y - fixed.y
+  const reach = Math.hypot(dx, dy)
+  if (reach < 1) return building
+  const { width, height } = building
+  const diagonal = Math.hypot(width, height)
+  const minScale = Math.max(MIN_BUILDING_SIZE / width, MIN_BUILDING_SIZE / height)
+  const maxScale = Math.min(MAX_BUILDING_SIZE / width, MAX_BUILDING_SIZE / height)
+  const scale = Math.max(minScale, Math.min(maxScale, reach / diagonal))
+  // The diagonal from the fixed corner to the dragged one is (su·w, sv·h) in the building's own frame
+  const angle = wrapAngle(Math.atan2(dy, dx) - Math.atan2(sv * height, su * width))
+  // The center: halfway along the (scaled) diagonal, towards the pointer
+  const half = scale * diagonal / 2 / reach
+  return {
+    ...building, x: fixed.x + dx * half, y: fixed.y + dy * half,
+    width: width * scale, height: height * scale, angle,
+  }
 }

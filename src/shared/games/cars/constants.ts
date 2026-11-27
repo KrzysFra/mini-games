@@ -50,3 +50,21 @@ export const CAR_FULL_TURN_SPEED = 1.8;
 export const CAR_STEER_FULL_ANGLE = (60 * Math.PI) / 180;
 /** Directions shorter than this count as "stick centered" (the car brakes). */
 export const CAR_INPUT_DEADZONE = 0.05;
+
+/**
+ * Reverse: a wanted direction within this angle of straight behind the car brakes it (like a
+ * centered stick) while it rolls forward faster than `CAR_REVERSE_ENGAGE_SPEED`; below that, the
+ * car backs up toward it, steering its rear at it, up to `CAR_REVERSE_SPEED_FACTOR` of top speed.
+ */
+export const CAR_REVERSE_CONE = (25 * Math.PI) / 180;
+/**
+ * Once the car is backing up faster than `CAR_REVERSING_SPEED`, the reverse cone widens to the whole rear half
+ * (180° in total, ±90° about straight behind): only a direction
+ * within `CAR_FORWARD_CONE` of straight ahead drives forward again (every other one keeps reversing).
+ */
+export const CAR_FORWARD_CONE = (90 * Math.PI) / 180;
+export const CAR_REVERSING_SPEED = 0.1;
+export const CAR_REVERSE_ENGAGE_SPEED = 0.3;
+export const CAR_REVERSE_SPEED_FACTOR = 0.35;
+/** Engine in reverse: backward speed gained per step at full throttle. */
+export const CAR_REVERSE_ACCEL = CAR_ACCEL;

@@ -69,7 +69,7 @@ src/client/games/      mini-game scenes: registry.ts (`MINI_GAMES` id → scene 
 src/server/games/      server side of mini-games that simulate: registry.ts (`MINI_GAMES` id → `ServerMiniGame`
                        factory), types.ts, cars/playerCars.ts (`takeCarInputs`: one input per connection →
                        each player's car; `freeSeat`), car-roquelike/CarRoquelikeSim.ts (authoritative matter
-                       world), car-arena-race/CarArenaRaceSim.ts; server/devtools/arenaMaps.ts (dev-only map file route)
+                       world), car-arena-race/ (CarArenaRaceSim.ts, CpuDriver.ts (CPU cars: `NavGrid` A*, `cpuTarget`)); server/devtools/arenaMaps.ts (dev-only map file route)
 src/shared/games/      per-game shared code. cars/ = what every car game shares: constants.ts (car size, top
                        speed, physics step, handling tuning, `DIRT_SPEED_FACTOR`), controls.ts (input →
                        `CarControls`), handling.ts (axle-model tyre forces, `driveCar`), world.ts (`CarPhysics`:
@@ -81,7 +81,8 @@ src/shared/games/      per-game shared code. cars/ = what every car game shares:
                        rolls, driving)), car-arena-race/ (arena.ts (`isOnRoad(map, …)`, `stepArena(map, …)`),
                        map.ts (`ArenaMap`, `sanitizeArenaMap`, `snapPiece`), map-piece.ts (`MapPiece`: road
                        pieces + `road` pieces), building.ts (`MapBuilding`, `setBuildingBodies`), maps/ (`<name>.json` + generated
-                       index.ts), maps.ts (`ARENA_MAPS`, `arenaMap`), settings.ts (`{ map }`), spawn.ts)
+                       index.ts), maps.ts (`ARENA_MAPS`, `arenaMap`), settings.ts (`{ map }`), spawn.ts,
+                       round.ts (countdown, lives, win timing, `stepArenaRound`), circles.ts (green / orange circle rules))
 src/server/rooms/MainLobbyRoom.ts   built-in LobbyRoom + player names (join option `name`, `setName` msg)
 src/server/rooms/GameSelectionRoom.ts   the game room (type `my_room`): selection → playing
 src/server/rooms/SandboxRoom.ts   dev-only `sandbox` room (extends GameSelectionRoom)
@@ -239,8 +240,11 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   (`attachAll('cars', lerp)` is only the fallback before our car exists). Steering is
   directional: input (`x`, `y`) is the world/screen direction to drive in (+y down; length = throttle,
   0 = brake), and `resolveCarControls` steers toward it (proportional to the angle off, full at
-  `CAR_STEER_FULL_ANGLE`); there is no reverse and no handbrake (buttons don't
-  drive). Per controller slot (`readLocalInputs`): the D-pad of the pad in it
+  `CAR_STEER_FULL_ANGLE`). Reverse (player and CPU cars, `resolveDriverControls`; not obstacle cars): a
+  direction within `CAR_REVERSE_CONE` (25°) of straight behind brakes like a centered stick while the car rolls forward
+  faster than `CAR_REVERSE_ENGAGE_SPEED`, then backs up toward it (negative throttle, up to `CAR_REVERSE_SPEED_FACTOR`
+  of top speed), steering its rear at it; once backing up faster than `CAR_REVERSING_SPEED` the cone widens to all but
+  `CAR_FORWARD_CONE` (90°) around straight ahead (the whole rear half, 180° in total), so it keeps reversing until the stick points into the front half; no extra state. No handbrake (buttons don't drive). Per controller slot (`readLocalInputs`): the D-pad of the pad in it
   and left stick (round deadzone), summed and capped at length 1;
   Start/Back = escape (that player). All local cars are predicted with their slot of the
   command; only the other connections' cars repeat `inX`/`inY`/`inButtons`.
@@ -343,13 +347,32 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   top speed; `isOnRoad(map, x, y)`) and a spawn point. Maps are `shared/games/car-arena-race/maps/<name>.json`
   (made with the map editor dev tool, committed, so they deploy), listed by the generated `maps/index.ts`
   (`MAP_FILES`), sanitized into `ARENA_MAPS` (`maps.ts`); default `crossroads` (two 4000 straights crossing at
-  the origin). The room's settings pick the map (`{ map }`, `settings.ts`, a name in `ARENA_MAPS`; the editor is
-  one button per map); the sim and the client read it at game start (`arenaMapFor`). Server-authoritative like
+  the origin). The room's settings (`{ map, cpus }`, `settings.ts`; missing fields = defaults) pick the map (a name in `ARENA_MAPS`; the editor is
+  one button per map, every change sends the whole settings) and "Fill with CPUs" (`cpus`, default on, a toggle button):
+  every seat no player takes gets a server-side CPU car (`CpuDriver.ts`; car id `cpu:<n>`, named "CPU <n>", not a
+  player; topped up at game start and each new round; a player joining a full game takes a CPU's seat). A CPU heads
+  for the orange circle while in danger, else the green one (`cpuTarget`), along an A* path on a 30 px grid over the
+  screen (`NavGrid`: buildings + clearance are walls, dirt costs 2× road), replanned every 10 ticks, steering at a
+  point 90 ahead on it; its input goes into `Car.inX`/`inY` like a player's, so clients predict it the same way; stuck
+  (slow for 1.5 s) it drives off in a random direction briefly. The sim and the client read the map at game start (`arenaMapFor`). Server-authoritative like
   car-roquelike (`CarArenaRaceSim`, `state.cars`, client predicts with `predict.sim`). Cars start at rest on a
   circle of `SPAWN_RADIUS` (4 car lengths) around the map's spawn point, at a random spot and heading each
-  (`rollSpawnPoses`, server only, once per game: 8 evenly spaced slots shuffled over the seats, the
+  (`rollSpawnPoses`, server only, once per round: 8 evenly spaced slots shuffled over the seats, the
   circle turned randomly, each slot jittered by `SPOT_JITTER`, which keeps cars from overlapping).
-  No rounds or elimination yet: just driving; Start/Back = escape. A map's pieces are `MapPiece`s
+  Rounds (`round.ts`, `CarArenaRaceSim`): the world fades in from black (`FADE_IN_MS`, also on every `carRound`
+  change) during a `COUNTDOWN_TICKS` (5 s) countdown in which `stepArenaRound` ignores all inputs (each client blinks
+  its own local players' cars meanwhile, `COUNTDOWN_BLINK_HZ`, so players spot theirs). Then the circles
+  (`circles.ts`, server only, `state.greenShown/X/Y`, `orangeShown/X/Y`, `Car.danger`): a green circle
+  (`CIRCLE_RADIUS` 70) at a random on-screen spot with >= 50% drivable ground (road, not in a building; `rollCircle`,
+  away from the orange one). The first car to reach it (center inside) turns it orange and a new green one appears;
+  every other car is in danger (red pulsing "!" above it) until it reaches the orange one. Once one car is left in
+  danger it loses a life and the orange circle goes (so with two cars the one left behind loses right away); the
+  green one reached while the orange one is there: everyone in danger loses a life. At most one life per tick.
+  `START_LIVES` 3 (`Car.lives`, never shown); a lost life blinks the car for 1 s (5 Hz, then 10 Hz, local time from
+  the drop in `lives`), the last one explodes it (`Car.eliminated`, body removed; client tween explosion). Round
+  end as car-roquelike (`carWinner`, `WIN_TEXT_TICKS` then `WIN_FADE_TICKS`, restart with new spawn poses and full
+  lives; everyone out = restart at once); HUD on its own camera so the fades are the world's only. Room tests
+  skip the countdown with the sim's `setRoundTick` and take lives with `loseLife`. Start/Back = escape. A map's pieces are `MapPiece`s
   (`map-piece.ts`): a `RoadPieceShape`, or a `road` piece: two parts (corners, or a straight when dead straight;
   radius up to `MAX_PART_RADIUS`) joined smoothly, stored as the start pose + `parts` relative to it (so moving /
   turning one is just its pose) and lanes: `lanes` (start, kept up to the joint) and `endLanes`, an even number 2..10 each (`LANE_STEP` 2; default 2,
@@ -364,7 +387,7 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   has the map, the editor's test car whenever they change); drawn by `ArenaGroundView` over the road: red with a black
   outline. They don't change the road / dirt top speed.
   Tests: `car-arena-race.test.ts`, `car-arena-race-map.test.ts` (piece geometry, `road` pieces, snapping,
-  sanitizing, the map route), `car-arena-race-building.test.ts` (buildings: sanitizing, collision, editor resize / rotate).
+  sanitizing, the map route), `car-arena-race-building.test.ts` (buildings: sanitizing, collision, editor resize / pivot).
 - **Dev tools** (local only): put `VITE_DEVTOOL=<tool id>` in `.env.local` and restart `npm run dev`; `main.ts`
   starts that tool (`devtools/registry.ts`, lazy) instead of the Lobby. Builds leave them out: `DEV_TOOL` and the
   registry import sit behind `import.meta.env.DEV` (false in builds), and their server routes are only mounted
@@ -396,7 +419,7 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
     pointer, the piece is outlined red. Dragging a whole `road` piece snaps it rigidly like any piece. Buildings (panel:
     + Building, in the middle of the view): one at a time, never together with pieces (`selectedBuilding`); clicked
     before pieces (they're on top); drag one to move it, a corner handle (squares) to resize it with the opposite corner
-    fixed, the round arrow button beyond its top edge to turn it (Shift: 15° steps) (`buildingDrag.ts`, pure); Q / E,
+    fixed (Ctrl held: pivots it about the opposite corner instead, the dragged corner on the pointer, scaled evenly, `pivotFromCorner`) (`buildingDrag.ts`, pure); Q / E,
     arrows, Delete, Ctrl+D work on it too, and the panel edits its x / y / width / height / angle. Drag the spawn ring;
     Q / E rotate the selection about its middle 15° (Shift 1°), arrows nudge 1 (Shift 10), Delete removes,
     Ctrl+D duplicates, H (or the ▶ / ◀ tab on its left edge) collapses the panel to that tab, remembered in localStorage. The panel adds `road` pieces only (straight, its points 100 apart; after the primary (last) selected

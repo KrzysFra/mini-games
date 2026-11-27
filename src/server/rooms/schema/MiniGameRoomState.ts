@@ -43,8 +43,17 @@ export const Car = schema({
   inButtons: t.uint8(),
   /** Seat index: picks the spawn point and the car's color. */
   seat: t.uint8(),
-  /** Caught by the destruction front: out of this round (no longer simulated). */
+  /**
+   * Out of this round (no longer simulated). car-roquelike: caught by the destruction front;
+   * car-arena-race: lost its last life (exploded).
+   */
   eliminated: t.boolean().default(false),
+  /** car-arena-race: lives left (`START_LIVES`; never shown to the players). */
+  lives: t.uint8().default(3),
+  /** car-arena-race: the round tick it last lost a life at (it blinks a while after). */
+  lifeLostTick: t.uint32().default(0),
+  /** car-arena-race: hasn't reached the orange circle yet (`circles.ts`). */
+  danger: t.boolean().default(false),
 })
 export type Car = SchemaType<typeof Car>
 
@@ -115,18 +124,28 @@ export const GameSelectionRoomState = schema({
   cars: t.map(Car),
   /** car-roquelike: obstacle cars on the road, by id; cleared with each new round. */
   obstacles: t.map(ObstacleCar),
-  /** car-roquelike: rounds played since the game started; goes up on every restart. */
+  /** Car games (car-roquelike, car-arena-race): rounds played since the game started; goes up on every restart. */
   carRound: t.uint16().default(0),
-  /** car-roquelike: ticks this round has run (countdown included); drives the destruction front. */
+  /** Car games: ticks this round has run (countdown included); in car-roquelike it drives the destruction front. */
   carRoundTick: t.uint32().default(0),
   /**
-   * car-roquelike: the last car left in a round that had two or more (player id; "" = none yet).
+   * Car games: the last car left in a round that had two or more (player id; "" = none yet).
    * Its name is copied (the winner may leave); the round tick it won at times the win text and
    * the fade into the next round (`WIN_TEXT_TICKS`, `WIN_FADE_TICKS`).
    */
   carWinner: t.string().default(""),
   carWinnerName: t.string().default(""),
   carWinTick: t.uint32().default(0),
+  /**
+   * car-arena-race: the circles (`circles.ts`): the green one to reach first and the orange one the
+   * cars in danger (`Car.danger`) must reach; each only while its `…Shown` is set.
+   */
+  greenShown: t.boolean().default(false),
+  greenX: t.float32(),
+  greenY: t.float32(),
+  orangeShown: t.boolean().default(false),
+  orangeX: t.float32(),
+  orangeY: t.float32(),
   /** car-roquelike: seed of this round's road (`getRoad`); everyone builds the same road from it. */
   roadSeed: t.uint32().default(0),
 })

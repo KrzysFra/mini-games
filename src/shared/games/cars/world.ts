@@ -1,6 +1,6 @@
 import Matter from "matter-js";
 import { CAR_LENGTH, CAR_RESTITUTION, CAR_WIDTH } from "./constants.js";
-import { resolveCarControls, type CarControls, type CarInput } from "./controls.js";
+import { resolveDriverControls, type CarControls, type CarInput } from "./controls.js";
 import { driveCar } from "./handling.js";
 
 const { Bodies, Body, Composite, Engine } = Matter;
@@ -81,7 +81,8 @@ const scratchControls: CarControls = { steer: 0, throttle: 0, brake: false };
 
 /**
  * Apply one physics step's driving forces to every player car (call right before
- * `Engine.update`). Cars without an input coast.
+ * `Engine.update`). Cars without an input coast. A wanted direction behind the car brakes, then
+ * backs up (`resolveDriverControls`); obstacle cars don't reverse.
  */
 export function drivePlayerCars(
   physics: CarPhysics,
@@ -91,7 +92,8 @@ export function drivePlayerCars(
 ): void {
   for (const [id, body] of physics.cars) {
     const input = inputs.get(id);
-    const controls = input ? resolveCarControls(body.angle, input, scratchControls) : undefined;
+    const forward = body.velocity.x * Math.cos(body.angle) + body.velocity.y * Math.sin(body.angle);
+    const controls = input ? resolveDriverControls(body.angle, forward, input, scratchControls) : undefined;
     driveCar(body, controls, topSpeedAt(body), dtMs);
   }
 }

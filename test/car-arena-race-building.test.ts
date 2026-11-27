@@ -1,6 +1,6 @@
 import assert from "assert";
 
-import { buildingHandleAt, resizeFromCorner, rotateHandle, rotateTowards } from "../src/client/devtools/car-arena-race-editor/buildingDrag.js";
+import { buildingHandleAt, pivotFromCorner, resizeFromCorner } from "../src/client/devtools/car-arena-race-editor/buildingDrag.js";
 import { stepArena } from "../src/shared/games/car-arena-race/arena.js";
 import {
   buildingCorners, buildingToWorld, isInBuilding, MIN_BUILDING_SIZE, setBuildingBodies, type MapBuilding,
@@ -63,14 +63,30 @@ describe("car-arena-race buildings", () => {
     close(moved.y, -40, "y");
   });
 
-  it("turns by its handle", () => {
+  it("grabs only its corners", () => {
     const b = building();
-    const handle = rotateHandle(b);
-    assert.strictEqual(buildingHandleAt(b, handle.x, handle.y), "rotate");
     assert.strictEqual(buildingHandleAt(b, 200, 100), 2);
-    // Pointer east of the center: the top turns to face east, a quarter clockwise
-    close(rotateTowards(b, 400, 50, false).angle, Math.PI / 2, "angle");
-    close(rotateTowards(b, 400, 60, true).angle, Math.PI / 2, "snapped");
+    assert.strictEqual(buildingHandleAt(b, 100, -30), undefined);
+  });
+
+  it("pivots about the opposite corner, scaled evenly (Ctrl)", () => {
+    const b = building(0.3);
+    const fixed = buildingCorners(b)[0];
+    // Corner 2 dragged to a point 1.5 diagonals away, straight below the fixed corner
+    const reach = 1.5 * Math.hypot(200, 100);
+    const after = pivotFromCorner(b, 2, fixed.x, fixed.y + reach);
+    close(after.width, 300, "width");
+    close(after.height, 150, "height");
+    const corners = buildingCorners(after);
+    close(corners[0].x, fixed.x, "fixed x");
+    close(corners[0].y, fixed.y, "fixed y");
+    close(corners[2].x, fixed.x, "dragged x");
+    close(corners[2].y, fixed.y + reach, "dragged y");
+    // Clamped at the minimum size: the shorter side stops there, the aspect ratio stays
+    const small = pivotFromCorner(b, 2, fixed.x + 5, fixed.y + 5);
+    close(small.height, MIN_BUILDING_SIZE, "min height");
+    close(small.width, 2 * MIN_BUILDING_SIZE, "min width");
+    close(buildingCorners(small)[0].x, fixed.x, "still fixed");
   });
 
   it("blocks cars and doesn't move", () => {

@@ -3,7 +3,7 @@ import { ROAD_WIDTH, stepArena } from '@shared/games/car-arena-race/arena'
 import { isMapName, sanitizeArenaMap, SNAP_DISTANCE, type ArenaMap } from '@shared/games/car-arena-race/map'
 import { SPAWN_RADIUS } from '@shared/games/car-arena-race/spawn'
 import {
-  buildingCorners, isInBuilding, MAX_BUILDING_SIZE, MIN_BUILDING_SIZE, setBuildingBodies, type MapBuilding,
+  buildingCorners, isInBuilding, MAX_BUILDING_SIZE, MIN_BUILDING_SIZE, setBuildingBodies, type CornerIndex, type MapBuilding,
 } from '@shared/games/car-arena-race/building'
 import {
   DEFAULT_LANES, locateOnMapPiece, mapPieceEnds, mapPieceLength, mapPieceWidthAlong, pointOnMapPiece, roadJoint,
@@ -25,9 +25,7 @@ import { dragPieceEnd, endAt, type DragPoint, type EndIndex } from './endDrag'
 import { listMaps, loadMap, saveMap } from './mapFiles'
 import { jointEnds, moveGroup, rotateGroup } from './selection'
 import { dragRoadPoint, snappedEnds, type Pose } from './roadDrag'
-import {
-  buildingHandleAt, CORNER_GRAB, resizeFromCorner, rotateHandle, rotateTowards, ROTATE_HANDLE_RADIUS, type BuildingHandle,
-} from './buildingDrag'
+import { buildingHandleAt, CORNER_GRAB, pivotFromCorner, resizeFromCorner } from './buildingDrag'
 import { adoptLanes, LANE_BUTTON_DIAMETER, laneButtonAt, laneButtons, lanesAt, setLanesAt, type LaneButton } from './lanes'
 
 /** sessionStorage key: the map being edited, reopened after a reload (saving into `src/` can cause one). */
@@ -75,8 +73,8 @@ type PointRef = { index: number, end: DragPoint }
 type EndDrag = { kind: 'end', ends: (PointRef & { piece: MapPiece, snapped?: [Pose | undefined, Pose | undefined] })[] }
 /** The selected pieces being moved, as they were when grabbed; `moved` once the pointer moved. */
 type PiecesDrag = { kind: 'pieces', grabX: number, grabY: number, originals: MapPiece[], clicked: number, moved: boolean }
-/** The selected building being moved (by its body), resized (a corner) or turned (the rotate handle), as it was when grabbed. */
-type BuildingDrag = { kind: 'building', index: number, handle: BuildingHandle | 'move', grabX: number, grabY: number, original: MapBuilding }
+/** The selected building being moved (by its body) or resized / pivoted (a corner), as it was when grabbed. */
+type BuildingDrag = { kind: 'building', index: number, handle: CornerIndex | 'move', grabX: number, grabY: number, original: MapBuilding }
 type Drag = PiecesDrag | { kind: 'spawn' } | EndDrag | BuildingDrag
 
 const radians = (degrees: number) => degrees * Math.PI / 180
@@ -96,8 +94,8 @@ const modifiers = (pointer: Input.Pointer) => {
  * selected pieces' ends joined to it go along; it snaps onto other pieces' ends; Shift bends a
  * straight; a `road` piece's three points are solved together, `roadDrag.ts`), drag the spawn ring; Q / E rotate, arrows nudge, Delete removes, Ctrl+D duplicates, H
  * hides the panel. Buildings (`building.ts`, solid blocks): click one to select it, drag it to move it, drag a
- * corner to resize it (the opposite corner stays), drag the round handle beyond its top edge to turn it (Shift:
- * 15° steps; `buildingDrag.ts`); the same keys work on it. The side panel (`EditorPanel`) adds pieces and buildings, edits a single selected one's
+ * corner to resize it (the opposite corner stays), Ctrl+drag a corner to pivot it about the opposite corner,
+ * scaled evenly (`buildingDrag.ts`); the same keys work on it. The side panel (`EditorPanel`) adds pieces and buildings, edits a single selected one's
  * properties, and saves / loads maps through the dev server's map route (`mapFiles.ts`).
  *
  * A test car drives on the map as it is being edited, always with the pad in controller slot 0
@@ -115,7 +113,7 @@ export class MapEditor extends Scene {
   /** The selected building (only ever one, and never together with pieces). */
   private selectedBuilding: number | undefined
   /** The selected building's handle under the pointer (highlighted). */
-  private hoveredHandle: BuildingHandle | undefined
+  private hoveredHandle: CornerIndex | undefined
   /** The buildings the test car's world has bodies for (replaced whenever `buildings` is). */
   private syncedBuildings: MapBuilding[] | undefined
   /** Changed since loaded / saved. */
@@ -161,7 +159,7 @@ export class MapEditor extends Scene {
     })
 
     this.input.on('pointerdown', (pointer: Input.Pointer) => this.onPointerDown(pointer.worldX, pointer.worldY, modifiers(pointer).ctrl))
-    this.input.on('pointermove', (pointer: Input.Pointer) => this.onPointerMove(pointer.worldX, pointer.worldY, modifiers(pointer).shift))
+    this.input.on('pointermove', (pointer: Input.Pointer) => this.onPointerMove(pointer.worldX, pointer.worldY, modifiers(pointer)))
     this.input.on('pointerup', (pointer: Input.Pointer) => this.onPointerUp(modifiers(pointer).ctrl))
     this.input.keyboard?.on('keydown', (event: KeyboardEvent) => this.onKey(event))
 
@@ -532,9 +530,9 @@ export class MapEditor extends Scene {
       this.redraw()
       return
     }
-    // The selected building's handles: a corner resizes it, the round one turns it
+    // The selected building's corners: resize it (Ctrl while dragging: pivot it about the opposite corner)
     const building = this.building
-    const handle = building && !ctrl ? buildingHandleAt(building, x, y) : undefined
+    const handle = building ? buildingHandleAt(building, x, y) : undefined
     if (handle !== undefined) {
       this.drag = { kind: 'building', index: this.selectedBuilding, handle, grabX: x, grabY: y, original: { ...building } }
       this.game.canvas.style.cursor = 'grabbing'
@@ -579,7 +577,7 @@ export class MapEditor extends Scene {
     this.redraw()
   }
 
-  private onPointerMove(x: number, y: number, shift: boolean) {
+  private onPointerMove(x: number, y: number, { shift, ctrl }: { shift: boolean, ctrl: boolean }) {
     if (!this.drag) {
       this.updateHover(x, y)
       return
@@ -591,7 +589,7 @@ export class MapEditor extends Scene {
     if (this.drag.kind === 'building') {
       const { index, handle, grabX, grabY, original } = this.drag
       this.setBuilding(index, handle === 'move' ? { ...original, x: Math.round(original.x + x - grabX), y: Math.round(original.y + y - grabY) }
-        : handle === 'rotate' ? rotateTowards(original, x, y, shift)
+        : ctrl ? pivotFromCorner(original, handle, x, y)
           : resizeFromCorner(original, handle, x, y))
       return
     }
@@ -752,9 +750,8 @@ export class MapEditor extends Scene {
   }
 
   /**
-   * The selected building: its outline, a square handle on every corner (drag to resize) and the rotate
-   * handle beyond its top edge (a round button with a turning arrow, joined to the edge). The handle under
-   * the pointer or being dragged is filled in the selection color.
+   * The selected building: its outline and a square handle on every corner (drag to resize, Ctrl+drag to
+   * pivot about the opposite corner). The handle under the pointer or being dragged is filled in the selection color.
    */
   private drawBuildingHandles(g: GameObjects.Graphics, building: MapBuilding) {
     const corners = buildingCorners(building).map(({ x, y }) => new PMath.Vector2(x, y))
@@ -765,27 +762,6 @@ export class MapEditor extends Scene {
       g.fillStyle(active === i ? COLOR_SELECTED : COLOR_HANDLE).fillRect(corner.x - half, corner.y - half, half * 2, half * 2)
         .lineStyle(2, COLOR_HANDLE_BORDER).strokeRect(corner.x - half, corner.y - half, half * 2, half * 2)
     })
-
-    const handle = rotateHandle(building)
-    const edge = { x: (corners[0].x + corners[1].x) / 2, y: (corners[0].y + corners[1].y) / 2 }
-    const toHandle = Math.atan2(handle.y - edge.y, handle.x - edge.x)
-    g.lineStyle(2, COLOR_SELECTED).lineBetween(edge.x, edge.y,
-      handle.x - Math.cos(toHandle) * ROTATE_HANDLE_RADIUS, handle.y - Math.sin(toHandle) * ROTATE_HANDLE_RADIUS)
-    g.fillStyle(active === 'rotate' ? COLOR_SELECTED : COLOR_HANDLE).fillCircle(handle.x, handle.y, ROTATE_HANDLE_RADIUS)
-      .lineStyle(2, COLOR_HANDLE_BORDER).strokeCircle(handle.x, handle.y, ROTATE_HANDLE_RADIUS)
-    // The icon: an open circular arrow (three quarters of a turn, clockwise) with its head at the end
-    const r = ROTATE_HANDLE_RADIUS * 0.55
-    const from = building.angle - Math.PI / 2 + 0.6
-    const to = from + Math.PI * 1.5
-    g.lineStyle(3, COLOR_HANDLE_BORDER).beginPath().arc(handle.x, handle.y, r, from, to).strokePath()
-    const tip = { x: handle.x + Math.cos(to) * r, y: handle.y + Math.sin(to) * r }
-    const along = to + Math.PI / 2
-    const head = 6
-    g.fillStyle(COLOR_HANDLE_BORDER).fillTriangle(
-      tip.x + Math.cos(along) * head, tip.y + Math.sin(along) * head,
-      tip.x + Math.cos(to) * head * 0.8, tip.y + Math.sin(to) * head * 0.8,
-      tip.x - Math.cos(to) * head * 0.8, tip.y - Math.sin(to) * head * 0.8,
-    )
   }
 
   /** The selected road pieces' lane buttons (not while dragging): a circle with − or +, dimmed at the lane limit. */

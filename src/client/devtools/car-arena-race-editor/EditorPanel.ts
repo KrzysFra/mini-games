@@ -144,7 +144,7 @@ export class EditorPanel {
       'A road piece is two curves joined smoothly, with three points to drag (both ends and the small circle where the curves meet): the other two stay put. An end snapped to another road keeps its place and direction (with both ends snapped the middle moves to fit). Dropped on another road\'s end, an end takes its direction too; if the piece can\'t be solved that way it doesn\'t snap and turns red.',
       `A road piece has ${MIN_LANES} to ${MAX_LANES} lanes, an even number (as many each way): its start's up to the small circle, then it narrows or widens to its end's (the fields above, or the − / + buttons by each end of a selected road piece). An end snapped onto another road takes its lanes, and changing the lanes at an end changes the road joined there too.`,
       'Drag the spawn (the ring) to move it.',
-      'A building (red block) is solid: cars bump into it and can\'t push it. Click it to select it and drag it to move it. Drag one of its corners to resize it (the opposite corner stays put), drag the round arrow button above it to turn it (Shift: 15° steps). The keys below work on it too.',
+      'A building (red block) is solid: cars bump into it and can\'t push it. Click it to select it and drag it to move it. Drag one of its corners to resize it (the opposite corner stays put), hold Ctrl while dragging a corner to pivot the building around the opposite corner, scaling it evenly. The keys below work on it too.',
       'Q / E rotate the selection 15° (Shift: 1°), arrows nudge it 1 (Shift: 10), Delete removes it, Ctrl+D duplicates it.',
       'H or the ▶ tab collapses this panel (◀ opens it again).',
     ].join('<br><br>')

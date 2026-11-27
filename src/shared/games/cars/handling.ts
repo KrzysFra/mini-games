@@ -1,6 +1,7 @@
 import Matter from "matter-js";
 import {
-  CAR_ACCEL, CAR_BRAKE, CAR_COAST_KEEP, CAR_FULL_TURN_SPEED, CAR_TURN_RATE,
+  CAR_ACCEL, CAR_BRAKE, CAR_COAST_KEEP, CAR_FULL_TURN_SPEED, CAR_REVERSE_ACCEL, CAR_REVERSE_SPEED_FACTOR,
+  CAR_TURN_RATE,
 } from "./constants.js";
 import { clamp, type CarControls } from "./controls.js";
 
@@ -49,7 +50,8 @@ export const CAR_SLIDE_GRIP_SHARE = 0.35;
 /**
  * The change of forward speed one step of the controls asks for: brake to a stop (never into
  * reverse); with throttle, accelerate toward `throttle × maxSpeed` (shoved backwards, recover at
- * braking strength) or roll down to it when faster; coast without controls.
+ * braking strength) or roll down to it when faster; with a negative throttle, the same backwards
+ * toward the reverse top speed; coast without controls.
  */
 function forwardSpeedChange(forward: number, controls: CarControls | undefined, maxSpeed: number): number {
   let change: number;
@@ -57,11 +59,18 @@ function forwardSpeedChange(forward: number, controls: CarControls | undefined, 
     change = -forward * (1 - CAR_COAST_KEEP);
   } else if (controls.brake) {
     change = -Math.sign(forward) * Math.min(Math.abs(forward), CAR_BRAKE);
-  } else {
+  } else if (controls.throttle >= 0) {
     const target = controls.throttle * maxSpeed;
     change = forward < target
       ? Math.min(target - forward, forward < 0 ? CAR_BRAKE : CAR_ACCEL)
       : -Math.min(forward - target, forward * (1 - CAR_COAST_KEEP));
+  } else {
+    // Reverse: back up toward throttle × the reverse top speed (rolling forward: brake first),
+    // or roll down to it when backing up faster
+    const target = controls.throttle * maxSpeed * CAR_REVERSE_SPEED_FACTOR;
+    change = forward > target
+      ? -Math.min(forward - target, forward > 0 ? CAR_BRAKE : CAR_REVERSE_ACCEL)
+      : Math.min(target - forward, -forward * (1 - CAR_COAST_KEEP));
   }
   return change;
 }

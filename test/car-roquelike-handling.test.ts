@@ -1,7 +1,7 @@
 import assert from "assert";
 
 import { CAR_LENGTH, CAR_MAX_SPEED, PHYSICS_STEP_MS, PHYSICS_SUBSTEPS } from "../src/shared/games/cars/constants.js";
-import { resolveCarControls, type CarInput } from "../src/shared/games/cars/controls.js";
+import { resolveCarControls, resolveDriverControls, type CarInput } from "../src/shared/games/cars/controls.js";
 import { CAR_AXLE_GRIP_MAX } from "../src/shared/games/cars/handling.js";
 import { readCar, writeCar } from "../src/shared/games/cars/world.js";
 import {
@@ -40,6 +40,36 @@ describe("car-roquelike handling", () => {
     assert.strictEqual(resolveCarControls(0, toward(0, 0)).brake, true);
   });
 
+  it("brakes, then reverses, for a direction behind it", () => {
+    const moving = resolveDriverControls(0, 3, direction(160));
+    assert.deepStrictEqual(moving, { steer: 0, throttle: 0, brake: true }, "rolling forward: brakes");
+    const stopped = resolveDriverControls(0, 0, direction(160));
+    assert.ok(stopped.throttle < 0 && !stopped.brake, "stopped: backs up");
+    assert.ok(stopped.steer > 0, "rear turns clockwise to 160°: wheels to the right");
+    assert.ok(resolveDriverControls(0, 0, direction(150)).throttle > 0, "outside the cone: drives forward");
+    // Already backing up: the whole rear half (±90° about straight behind) keeps reversing
+    assert.ok(resolveDriverControls(0, -1, direction(100)).throttle < 0, "backing up, 80° off behind: keeps reversing");
+    assert.ok(resolveDriverControls(0, -1, direction(30)).throttle > 0, "backing up, 30° off ahead: drives forward");
+    assert.ok(resolveDriverControls(0, -1, direction(80)).throttle > 0, "backing up, 80° off ahead: drives forward");
+    assert.ok(resolveDriverControls(0, -0.05, direction(100)).throttle > 0, "barely rolling back: the normal cone");
+  });
+
+  it("backs up toward a direction behind it and turns its rear to it", () => {
+    const { world, car } = openWorld();
+    step(world, new Map([["a", direction(0)]]), 20);
+    // Wanted: behind and a bit down (+y): brake, then back up with the rear swinging toward it
+    const inputs = new Map([["a", direction(165)]]);
+    step(world, inputs, 10);
+    const forward = () => car.velocity.x * Math.cos(car.angle) + car.velocity.y * Math.sin(car.angle);
+    assert.ok(forward() < 0.5, `braked (forward ${forward()})`);
+    const x = car.position.x;
+    step(world, inputs, 60);
+    assert.ok(forward() < -0.5, `backing up (forward ${forward()})`);
+    assert.ok(car.position.x < x - 20, "moved backwards (-x)");
+    assert.ok(car.angle < 0, `rear turned toward +y (angle ${car.angle})`);
+    destroyCarWorld(world);
+  });
+
   it("is deterministic: the same inputs give the same result", () => {
     const run = () => {
       const world = createCarWorld();
@@ -68,11 +98,11 @@ describe("car-roquelike handling", () => {
     assert.ok(car.position.y > 585, "and drives that way");
   });
 
-  it("turns around when pointed behind it", () => {
+  it("turns around when pointed behind it, outside the reverse cone", () => {
     const { world, car } = openWorld();
-    step(world, new Map([["a", direction(180)]]), 120);
+    step(world, new Map([["a", direction(140)]]), 120);
     const heading = Math.atan2(Math.sin(car.angle), Math.cos(car.angle));
-    assert.ok(Math.abs(Math.abs(heading) - Math.PI) < deg(15), `faces -x (heading = ${(heading * 180 / Math.PI).toFixed(1)}°)`);
+    assert.ok(Math.abs(heading - deg(140)) < deg(15), `faces 140° (heading = ${(heading * 180 / Math.PI).toFixed(1)}°)`);
   });
 
   it("brakes to a stop (without reversing) when the stick is let go", () => {
