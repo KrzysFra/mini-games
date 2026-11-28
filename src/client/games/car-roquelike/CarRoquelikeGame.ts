@@ -20,7 +20,7 @@ import { textStyle } from '@core/ui'
 import { MiniGameParent } from '../MiniGameParent'
 import { CpuDrivers } from './CpuDrivers'
 import { DestructionView } from './DestructionView'
-import { CAR_COLORS, createCarShape } from '../cars/carShape'
+import { carPaint, createCarShape, type PlayerPaintView } from '../cars/carShape'
 import { CarMotionBlur } from '../cars/motionBlur'
 import { COLOR_DIRT } from '../cars/ground'
 import { readLocalInputs } from '../cars/playerInput'
@@ -49,7 +49,7 @@ interface ObstacleView extends CarSnapshot {
 
 interface RoomStateView {
   phase: string
-  players: Map<string, { name: string, owner: string, slot: number }>
+  players: Map<string, { name: string, owner: string, slot: number } & PlayerPaintView>
   cars: Map<string, CarView>
   obstacles: Map<string, ObstacleView>
   carRound: number
@@ -371,7 +371,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
 
     // Sprites for cars that appeared, gone for cars that left (positions are set every frame)
     for (const [id, car] of state.cars) {
-      if (!this.cars.has(id)) this.cars.set(id, this.createCarSprite(car.seat))
+      if (!this.cars.has(id)) this.cars.set(id, this.createCarSprite(car.seat, state.players.get(id)))
     }
     for (const [id, sprite] of this.cars) {
       if (!state.cars.has(id)) {
@@ -419,9 +419,9 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     return container
   }
 
-  /** A player's car: colored by its seat, the same for everyone (ours blink in the countdown). */
-  private createCarSprite(seat: number): GameObjects.Container {
-    const container = createCarShape(this, CAR_COLORS[seat % CAR_COLORS.length])
+  /** A player's car, in the colors they picked in game selection (none: its seat's color). */
+  private createCarSprite(seat: number, player: PlayerPaintView | undefined): GameObjects.Container {
+    const container = createCarShape(this, carPaint(player, seat))
     this.worldLayer.add(container)
     return container
   }

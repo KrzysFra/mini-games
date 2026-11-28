@@ -16,7 +16,7 @@ import type { LocalGameInput } from '@shared/local-players'
 import { PAD_BACK, slotOfPad } from '@core/local-players'
 import { textStyle } from '@core/ui'
 import { MiniGameParent } from '../MiniGameParent'
-import { CAR_COLORS, createCarShape } from '../cars/carShape'
+import { carPaint, createCarShape, type PlayerPaintView } from '../cars/carShape'
 import { COLOR_DIRT } from '../cars/ground'
 import { CarMotionBlur } from '../cars/motionBlur'
 import { readLocalInputs } from '../cars/playerInput'
@@ -35,7 +35,7 @@ interface CarView extends CarSnapshot, AppliedCarInput {
 
 interface RoomStateView {
   phase: string
-  players: Map<string, { name: string, owner: string, slot: number }>
+  players: Map<string, { name: string, owner: string, slot: number } & PlayerPaintView>
   cars: Map<string, CarView>
   /** Room settings per mini-game (JSON by id): ours picks the map. */
   gameSettings: Map<string, string>
@@ -264,7 +264,7 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
 
     // Sprites for cars that appeared, gone for cars that left (positions are set every frame)
     for (const [id, car] of state.cars) {
-      if (!this.cars.has(id)) this.cars.set(id, this.createCarSprite(car))
+      if (!this.cars.has(id)) this.cars.set(id, this.createCarSprite(car, state.players.get(id)))
     }
     for (const [id, sprite] of this.cars) {
       if (!state.cars.has(id)) {
@@ -280,8 +280,9 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
     }
   }
 
-  private createCarSprite(car: CarView): CarSprite {
-    const shape = createCarShape(this, CAR_COLORS[car.seat % CAR_COLORS.length])
+  /** A car painted in its player's colors (CPU cars: their seat's color). */
+  private createCarSprite(car: CarView, player: PlayerPaintView | undefined): CarSprite {
+    const shape = createCarShape(this, carPaint(player, car.seat))
     const danger = this.add.text(0, 0, '!', {
       ...textStyle(44, '#ff2020'), fontStyle: 'bold', stroke: '#000000', strokeThickness: 7,
     }).setOrigin(0.5).setVisible(false)

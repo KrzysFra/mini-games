@@ -1,5 +1,5 @@
 import type { Cameras, GameObjects, Scene } from 'phaser'
-import { createCarShape } from './carShape'
+import { createCarShape, type CarPaint } from './carShape'
 
 /**
  * Motion blur for car sprites (every car game). Tune or switch it off here: `enabled: false`
@@ -35,7 +35,7 @@ const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
  * just below it, spread back toward where it was drawn the previous frame and fading out. The
  * movement is measured on screen (camera scroll taken out), so a car the camera follows isn't
  * blurred. Call `update` once per frame after the cars and the camera are positioned. Sprites
- * must come from `createCarShape` (their color is read from it).
+ * must come from `createCarShape` (their paint is read from it).
  */
 export class CarMotionBlur {
   private tracks = new Map<GameObjects.Container, Track>()
@@ -86,13 +86,13 @@ export class CarMotionBlur {
   }
 
   private createTrack(sprite: GameObjects.Container, x: number, y: number): Track | undefined {
-    const color = sprite.getData('color') as number | undefined
+    const paint = sprite.getData('paint') as CarPaint | undefined
     const list = sprite.displayList as GameObjects.Layer | GameObjects.DisplayList
-    if (color === undefined || !list) return undefined
+    if (paint === undefined || !list) return undefined
 
     const ghosts: GameObjects.Container[] = []
     for (let i = 0; i < MOTION_BLUR.ghosts; i++) {
-      const ghost = createCarShape(this.scene, color).setVisible(false)
+      const ghost = createCarShape(this.scene, paint).setVisible(false)
       if (ghost.displayList !== list) list.add(ghost)
       // Ghost 0 directly below the car, each further one below the previous
       list.moveBelow(ghost, ghosts[i - 1] ?? sprite)

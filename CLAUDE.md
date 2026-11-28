@@ -60,7 +60,7 @@ src/client/games/      mini-game scenes: registry.ts (`MINI_GAMES` id → scene 
                        GameMenu.ts (the in-game menu overlay, see In-game menu in Notes),
                        settings.ts (`MINI_GAMES` id → room settings editor; none = "No settings available"),
                        placeholder/PlaceholderGame.ts (one dot per player, any key → random color),
-                       cars/ (client code every car game shares: carShape.ts (car sprite, `CAR_COLORS` by seat),
+                       cars/ (client code every car game shares: carShape.ts (car sprite, `carPaint`: the player's colors, `CAR_COLORS` by seat for CPU cars),
                        ground.ts (dirt texture, road colors/lines), roadDrawing.ts (`drawRoadPiece` / `drawRoadAsphalt` /
                        `drawRoadMarkings`: a road piece's look), playerInput.ts (slot pads → `GameInput`),
                        prediction.ts (per-seat pose fields, local/remote car inputs for `predict.sim`),
@@ -214,8 +214,8 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   (a `MINI_GAMES` id; the creator only; switching resets everyone's `ready`), `setPlayerColors` (`{ slot, colors }`: all three, each 0..0xFFFFFF, else ignored; doesn't reset ready), `addLocalPlayer` (`{ slot, colors? }`:
   another of the connection's slots joins, not ready; ignored if already in or no free seat) and `removeLocalPlayer` (`{ slot }`: that player leaves, the others are renamed; ignored for the connection's last player). All only apply while `phase`
   is `"selection"`.
-- **Player colors**: every player has three (`Player.borderColor` / `mainColor` / `accentColor`, kept across games; not used
-  by any game yet), shown on its bar as a square: border = stroke, main = fill, accent = center dot. A join brings them per
+- **Player colors**: every player has three (`Player.borderColor` / `mainColor` / `accentColor`, kept across games; the car
+  games paint each player's car with them: border = outline, main = body, accent = both windows, `carPaint`), shown on its bar as a square: border = stroke, main = fill, accent = center dot. A join brings them per
   slot (`colors`: an array by slot, from localStorage, `core/player-colors.ts`; `addLocalPlayer` `colors`); missing or
   invalid = the first `PLAYER_COLOR_SETS` set whose main no one has. X on a local player's pad opens a wheel around its
   square (`ColorPicker.ts`) and goes through all three colors in turn (border → main → accent), each opening on its current
