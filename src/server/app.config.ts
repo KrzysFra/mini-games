@@ -14,6 +14,7 @@ import { GameSelectionRoom } from "./rooms/GameSelectionRoom.js";
 import { MainLobbyRoom } from "./rooms/MainLobbyRoom.js";
 import { SandboxRoom } from "./rooms/SandboxRoom.js";
 import { arenaMapsRouter } from "./devtools/arenaMaps.js";
+import { carDesignsRouter } from "./devtools/carDesigns.js";
 
 const server = defineServer({
 
@@ -69,9 +70,11 @@ const server = defineServer({
       app.use("/playground", playground());
     }
 
-    // Dev tools (`VITE_DEVTOOL`): the car-arena-race map editor reads and writes the map files
+    // Dev tools (`VITE_DEVTOOL`): the car-arena-race map editor reads and writes the map files,
+    // the car editor the car design files
     if (process.env.NODE_ENV !== "production") {
       app.use("/dev/arena-maps", arenaMapsRouter());
+      app.use("/dev/car-designs", carDesignsRouter());
     }
   }
 });

@@ -1,4 +1,5 @@
 import type { Cameras, GameObjects, Scene } from 'phaser'
+import type { CarDesign } from '@shared/games/cars/car-design'
 import { createCarShape, type CarPaint } from './carShape'
 
 /**
@@ -87,12 +88,13 @@ export class CarMotionBlur {
 
   private createTrack(sprite: GameObjects.Container, x: number, y: number): Track | undefined {
     const paint = sprite.getData('paint') as CarPaint | undefined
+    const design = sprite.getData('design') as CarDesign | undefined
     const list = sprite.displayList as GameObjects.Layer | GameObjects.DisplayList
     if (paint === undefined || !list) return undefined
 
     const ghosts: GameObjects.Container[] = []
     for (let i = 0; i < MOTION_BLUR.ghosts; i++) {
-      const ghost = createCarShape(this.scene, paint).setVisible(false)
+      const ghost = createCarShape(this.scene, paint, design).setVisible(false)
       if (ghost.displayList !== list) list.add(ghost)
       // Ghost 0 directly below the car, each further one below the previous
       list.moveBelow(ghost, ghosts[i - 1] ?? sprite)

@@ -1,5 +1,7 @@
 import Matter from "matter-js";
-import { CAR_LENGTH, CAR_RESTITUTION, CAR_WIDTH } from "./constants.js";
+import { CAR_RESTITUTION } from "./constants.js";
+import type { CarDesign } from "./car-design.js";
+import { DEFAULT_CAR_DESIGN, setCarDesignOf } from "./designs.js";
 import { resolveDriverControls, type CarControls, type CarInput } from "./controls.js";
 import { driveCar } from "./handling.js";
 
@@ -28,8 +30,11 @@ export interface CarPhysics {
   cars: Map<string, Matter.Body>;
 }
 
-/** The top speed of the car with this body where it is now (lower on dirt). */
-export type TopSpeedAt = (body: Matter.Body) => number;
+/**
+ * The share of its top speed the car with this body may drive where it is now: 1 on road, less on
+ * dirt (`DIRT_SPEED_FACTOR`). Each car's top speed is its design's.
+ */
+export type SpeedFactorAt = (body: Matter.Body) => number;
 
 export function createCarPhysics(): CarPhysics {
   return { engine: Engine.create({ gravity: { x: 0, y: 0, scale: 0 } }), cars: new Map() };
@@ -47,25 +52,42 @@ export function destroyCarPhysics(physics: CarPhysics): void {
  */
 const CAR_SLOP = 0.0225;
 
-/** A car body (players' and computer cars alike) in the world, at a snapshot. */
-export function createCarBody(physics: CarPhysics, label: string, snapshot: CarSnapshot): Matter.Body {
-  const body = Bodies.rectangle(snapshot.x, snapshot.y, CAR_LENGTH, CAR_WIDTH, {
+/**
+ * A car body (players' and computer cars alike) in the world, at a snapshot, made from a design
+ * (`car-design.ts`; default: today's car): its rectangle and density, with the center of mass moved
+ * to the design's (the body's `position`, which snapshots hold, is the center of mass; the inertia
+ * grows by the parallel-axis term). `driveCar` reads the design back (`carDesignOf`).
+ */
+export function createCarBody(
+  physics: CarPhysics, label: string, snapshot: CarSnapshot, design: CarDesign = DEFAULT_CAR_DESIGN,
+): Matter.Body {
+  const body = Bodies.rectangle(0, 0, design.length, design.width, {
     // Drag, grip and top speed are forces from driveCar
     frictionAir: 0,
     friction: 0.05,
     restitution: CAR_RESTITUTION,
     slop: CAR_SLOP,
+    density: design.density,
     label,
   });
+  const { x, y } = design.centerOfMass;
+  if (x !== 0 || y !== 0) {
+    Body.setCentre(body, { x, y }, true);
+    // matter keeps `_inertiaScale` (4) × the true moment: the same scale for the parallel-axis term
+    Body.setInertia(body, body.inertia + 4 * body.mass * (x * x + y * y));
+  }
+  setCarDesignOf(body, design);
   writeCar(body, snapshot);
   Composite.add(physics.engine.world, body);
   return body;
 }
 
 /** Put a player's car in the world at a snapshot (replacing the one it had). */
-export function placeCar(physics: CarPhysics, id: string, snapshot: CarSnapshot): Matter.Body {
+export function placeCar(
+  physics: CarPhysics, id: string, snapshot: CarSnapshot, design: CarDesign = DEFAULT_CAR_DESIGN,
+): Matter.Body {
   removeCarBody(physics, id);
-  const body = createCarBody(physics, `car:${id}`, snapshot);
+  const body = createCarBody(physics, `car:${id}`, snapshot, design);
   physics.cars.set(id, body);
   return body;
 }
@@ -87,14 +109,14 @@ const scratchControls: CarControls = { steer: 0, throttle: 0, brake: false };
 export function drivePlayerCars(
   physics: CarPhysics,
   inputs: ReadonlyMap<string, CarInput>,
-  topSpeedAt: TopSpeedAt,
+  speedFactorAt: SpeedFactorAt,
   dtMs: number,
 ): void {
   for (const [id, body] of physics.cars) {
     const input = inputs.get(id);
     const forward = body.velocity.x * Math.cos(body.angle) + body.velocity.y * Math.sin(body.angle);
     const controls = input ? resolveDriverControls(body.angle, forward, input, scratchControls) : undefined;
-    driveCar(body, controls, topSpeedAt(body), dtMs);
+    driveCar(body, controls, speedFactorAt(body), dtMs);
   }
 }
 
@@ -102,12 +124,12 @@ export function drivePlayerCars(
 export function stepCarPhysics(
   physics: CarPhysics,
   inputs: ReadonlyMap<string, CarInput>,
-  topSpeedAt: TopSpeedAt,
+  speedFactorAt: SpeedFactorAt,
   subSteps: number,
   subDtMs: number,
 ): void {
   for (let i = 0; i < subSteps; i++) {
-    drivePlayerCars(physics, inputs, topSpeedAt, subDtMs);
+    drivePlayerCars(physics, inputs, speedFactorAt, subDtMs);
     Engine.update(physics.engine, subDtMs);
   }
 }

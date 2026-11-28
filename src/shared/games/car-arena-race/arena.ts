@@ -1,4 +1,4 @@
-import { CAR_MAX_SPEED, DIRT_SPEED_FACTOR } from "../cars/constants.js";
+import { DIRT_SPEED_FACTOR } from "../cars/constants.js";
 import type { CarInput } from "../cars/controls.js";
 import { stepCarPhysics, type CarPhysics } from "../cars/world.js";
 import type { ArenaMap } from "./map.js";
@@ -25,7 +25,7 @@ export function stepArena(
   subSteps: number,
   subDtMs: number,
 ): void {
-  const topSpeedAt = ({ position }: { position: { x: number; y: number } }) =>
-    isOnRoad(map, position.x, position.y) ? CAR_MAX_SPEED : CAR_MAX_SPEED * DIRT_SPEED_FACTOR;
-  stepCarPhysics(physics, inputs, topSpeedAt, subSteps, subDtMs);
+  const speedFactorAt = ({ position }: { position: { x: number; y: number } }) =>
+    isOnRoad(map, position.x, position.y) ? 1 : DIRT_SPEED_FACTOR;
+  stepCarPhysics(physics, inputs, speedFactorAt, subSteps, subDtMs);
 }

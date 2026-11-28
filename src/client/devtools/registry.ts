@@ -7,6 +7,7 @@ import type { Types } from 'phaser'
  */
 const DEV_TOOLS: Record<string, () => Promise<Types.Core.GameConfig>> = {
   'car-arena-race-editor': () => import('./car-arena-race-editor/MapEditor').then(m => m.configMapEditor),
+  'car-editor': () => import('./car-editor/CarEditor').then(m => m.configCarEditor),
 }
 
 export const devToolIds = (): string[] => Object.keys(DEV_TOOLS)

@@ -1,0 +1,17 @@
+{
+  "name": "default",
+  "length": 18,
+  "width": 9,
+  "density": 0.001,
+  "centerOfMass": { "x": 0, "y": 0 },
+  "topSpeed": 394.7368421052632,
+  "axles": [
+    { "x": 6.3, "staticFriction": 0.27, "friction": 0.0945, "steers": true, "steerAngle": 0.6108652381980153, "power": 0.045 },
+    { "x": -6.3, "staticFriction": 0.27, "friction": 0.0945, "steers": false, "steerAngle": 0, "power": 0 }
+  ],
+  "shapes": [
+    { "kind": "rect", "x": 0, "y": 0, "w": 18, "h": 9, "angle": 0, "fill": "main", "stroke": "border", "strokeWidth": 2 },
+    { "kind": "rect", "x": 2.16, "y": 0, "w": 3.24, "h": 6.75, "angle": 0, "fill": "accent", "strokeWidth": 0 },
+    { "kind": "rect", "x": -5.4, "y": 0, "w": 1.8, "h": 6.3, "angle": 0, "fill": "accent", "strokeWidth": 0 }
+  ]
+}

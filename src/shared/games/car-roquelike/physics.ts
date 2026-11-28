@@ -275,9 +275,9 @@ export function stepCarWorld(
   subDtMs: number,
 ): void {
   const { road, frontS } = world;
-  const topSpeed = (body: Matter.Body) => isOnRoad(road, body.position.x, body.position.y, frontS)
-    ? CAR_MAX_SPEED
-    : CAR_MAX_SPEED * DIRT_SPEED_FACTOR;
+  const speedFactor = (body: Matter.Body) => isOnRoad(road, body.position.x, body.position.y, frontS)
+    ? 1
+    : DIRT_SPEED_FACTOR;
   // Every car body, for the obstacles to keep their distance from (forces only act in
   // Engine.update, so each one sees the same positions and velocities whatever the order)
   const bodies = scratchBodies;
@@ -290,11 +290,11 @@ export function stepCarWorld(
     for (const obstacle of world.obstacles.values()) bodies.push(obstacle.body);
   }
   for (let i = 0; i < subSteps; i++) {
-    drivePlayerCars(world, inputs, topSpeed, subDtMs);
+    drivePlayerCars(world, inputs, speedFactor, subDtMs);
     for (const obstacle of world.obstacles.values()) {
       const { body } = obstacle;
       const input = obstacleInput(road, frontS, body, obstacle, bodies, players, scratchInput);
-      driveCar(body, resolveCarControls(body.angle, input, scratchControls), topSpeed(body), subDtMs);
+      driveCar(body, resolveCarControls(body.angle, input, scratchControls), speedFactor(body), subDtMs);
     }
     Engine.update(world.engine, subDtMs);
   }

@@ -47,7 +47,10 @@ src/client/devtools/   dev tools (never in builds): registry.ts (`VITE_DEVTOOL` 
                        roadDrag.ts (solving a `road` piece through its three drag points),
                        selection.ts (moving / turning / snapping a group of pieces, joined ends),
                        buildingDrag.ts (a building's corner resize and rotate handle),
-                       mapFiles.ts (fetches the dev server's map route))
+                       mapFiles.ts (the map route, via devFiles.ts)),
+                       car-editor/ (CarEditor.ts (the scene: design view), CarTestDrive.ts (the test drive scene),
+                       CarEditorPanel.ts (HTML side panel), designDrag.ts (pure: handles, hit tests, drags)),
+                       devFiles.ts (`filesApi(route)`: list / load / save of a dev JSON files route)
 src/client/core/session.ts   the game room the player is in (`currentRoom`), outlives scenes; keeps its
                              reconnection token in sessionStorage so the Lobby resumes it after a reload
 src/client/sandbox/    experiments & prototypes (examples/, pill-move/) — not real games
@@ -71,14 +74,18 @@ src/client/games/      mini-game scenes: registry.ts (`MINI_GAMES` id → scene 
                        CpuDrivers.ts, SettingsEditor.ts (obstacle weights table)),
                        car-arena-race/ (CarArenaRaceGame.ts, ArenaGroundView.ts (dirt + a map's pieces),
                        SettingsEditor.ts (map picker))
+src/server/devtools/   dev-only routes: jsonFiles.ts (`jsonFilesRouter`: a folder of named JSON files + generated
+                       index.ts), arenaMaps.ts (`/dev/arena-maps`), carDesigns.ts (`/dev/car-designs`)
 src/server/games/      server side of mini-games that simulate: registry.ts (`MINI_GAMES` id → `ServerMiniGame`
                        factory), types.ts, cars/playerCars.ts (`takeCarInputs`: one input per connection →
                        each player's car; `freeSeat`), car-roquelike/CarRoquelikeSim.ts (authoritative matter
                        world), car-arena-race/ (CarArenaRaceSim.ts, CpuDriver.ts (CPU cars: `NavGrid` A*, `cpuTarget`)); server/devtools/arenaMaps.ts (dev-only map file route)
 src/shared/games/      per-game shared code. cars/ = what every car game shares: constants.ts (car size, top
                        speed, physics step, handling tuning, `DIRT_SPEED_FACTOR`), controls.ts (input →
-                       `CarControls`), handling.ts (axle-model tyre forces, `driveCar`), world.ts (`CarPhysics`:
-                       engine + player car bodies, `CarSnapshot`, `placeCar`, `stepCarPhysics(…, topSpeedAt)`),
+                       `CarControls`), handling.ts (axle-model tyre forces from the body's design, `driveCar`), world.ts (`CarPhysics`:
+                       engine + player car bodies, `CarSnapshot`, `placeCar(…, design?)`, `stepCarPhysics(…, speedFactorAt)`),
+                       car-design.ts (`CarDesign`, `sanitizeCarDesign`, `carSpec`), designs/ (`<name>.json` + generated
+                       index.ts), designs.ts (`CAR_DESIGNS`, `DEFAULT_CAR_DESIGN`, `carDesign`, `carDesignOf(body)`),
                        road-piece.ts (`RoadPieceShape`: straights and corners, `pointOnPieceShape`, `pieceEnds`,
                        `locateOnPiece` / `isOnPiece` / `distanceToPiece`).
                        car-roquelike/ (constants, physics.ts (`CarWorld` = `CarPhysics` + road, obstacles,
@@ -363,6 +370,20 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   where the players' running start is written over the step); the client adopts them on each ack
   and draws them from the predicted world via per-slot pose fields. They're removed over the void.
   Velocities are matter units (px per 1000/60 ms), which is also the physics step.
+- **Car designs** (`shared/games/cars/car-design.ts`): a car type = an invisible physics rectangle (`length` ×
+  `width`, whole px, facing +x), `density`, `centerOfMass` (offset from the rectangle's center; the body's `position`,
+  and so every snapshot, is the center of mass, `Body.setCentre` + parallel-axis inertia), `topSpeed` (px/s on road),
+  `axles` (each: `x`, `staticFriction` = grip cap while gripping and `friction` = while fully sliding, both per physics
+  step, `steers` + `steerAngle` (radians, max wheel angle; negative = turns against the stick), `power` = engine
+  acceleration per step, the engine force put down at the driven axles) and `shapes` (rect / line / polygon, drawn in
+  order, each with an optional `fill` / `stroke` slot: border / main / accent of the player's colors, `strokeWidth`).
+  Files: `shared/games/cars/designs/<name>.json` (made with the `car-editor` dev tool, committed), listed by the
+  generated `designs/index.ts`. `default.json` is the car every game drives (`DEFAULT_CAR_DESIGN`; it must stay today's
+  car: the handling constants in `handling.ts` mirror it). `createCarBody` / `placeCar` take an optional design (kept
+  per body, `carDesignOf`, read by `driveCar`); `createCarShape(scene, paint, design?)` draws it (`drawCarDesign`,
+  offset by −center of mass); `SpeedFactorAt` gives 1 on road / `DIRT_SPEED_FACTOR`, times the car's own top speed. No
+  car selection yet: the games use the default everywhere; spawn spacing, CPU clearance and obstacle logic still assume
+  the default size (`CAR_LENGTH` / `CAR_WIDTH`). Tests: `car-design.test.ts`, `car-editor-drag.test.ts`.
 - **Car game scale**: car games have no camera zoom (no `CAMERA_ZOOM`, no `setZoom`): 1 world unit = 1 screen
   pixel, for every car game. The car world was shrunk ×0.45 to get there (cars 18 × 9; car-roquelike looks and plays
   as it did at zoom 0.45), so lengths, speeds, accelerations and grip caps are all in these units; tune the
@@ -464,6 +485,21 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
     A test car (Gamepad 1 = the pad in slot 0, always; D-pad / left stick like in the game, Start = back on the
     spawn facing north; loading a map puts it there too) drives on the map as edited: its own `CarPhysics`, stepped with `stepArena` once per
     `PHYSICS_STEP_MS` in the scene's `update`; never saved.
+  - `car-editor` (`devtools/car-editor/`): designs car types (see Car designs). Two views at once: the test
+    drive (`CarTestDrive`, full screen at game scale, always running: the car on a car-arena-race map picked in the panel,
+    driven with Gamepad 1 via `stepArena`, Start = back on the spawn, rebuilt in place on every change) and, over its top
+    left corner, the design view (`CarEditor`, rendered above it: its camera's viewport is an inset window in the
+    very corner; an HTML frame over it has a collapse button (top right) and a resize grip (bottom right), size and
+    collapsed state remembered in localStorage; the car zoomed in on a pixel grid; wheel zooms, right / middle drag pans, F resets; pointer
+    input only starts inside the inset, a drag carries on outside it). Design view
+    modes: Body & axles (1): drag the body's edges / corners (whole px, stays centered), the center of mass, an axle
+    along the car, its steering handle (angle), its orange power arrow's tip, click its steering icon; Shapes (2): click
+    selects, drag moves, rect corners resize / its front handle turns, line ends, polygon points (edge midpoints add one,
+    Alt+click removes one), swatches above the shape cycle fill / outline slots; snapping to 0.5 px (Alt: free). Keys:
+    Delete, Ctrl+D, Ctrl+M (mirrored copy), PageUp / PageDown (order), arrows, Ctrl+Z / Ctrl+Y, H (panel). The panel has
+    every number (labels drag to scrub), preview colors (from slot 0's stored colors, not saved), and Save / New / Load
+    through `/dev/car-designs`. Edits go through `sanitizeCarDesign`; the draft is kept in sessionStorage (saving into
+    `src/` reloads the page).
 - **Sandbox mode** (for developing a mini-game): put `VITE_SANDBOX=<MINI_GAMES id>` (or `true` for the
   default game) in `.env.local` (git-ignored) and restart `npm run dev`. Every client then skips the lobby:
   the Lobby scene `joinOrCreate`s the `sandbox` room (`filterBy(["game"])`, so all clients share one room)
