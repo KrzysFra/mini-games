@@ -11,7 +11,7 @@ import { isOnRoad, ROAD_WIDTH } from "../src/shared/games/car-arena-race/arena.j
 import { rollSpawnPoses, SPAWN_RADIUS } from "../src/shared/games/car-arena-race/spawn.js";
 import { arenaMap, ARENA_MAPS, DEFAULT_ARENA_MAP } from "../src/shared/games/car-arena-race/maps.js";
 import {
-  CIRCLE_RADIUS, createCircleState, drivableShare, isInCircle, MIN_DRIVABLE_SHARE, rollCircle, stepCircles, type Point,
+  CIRCLE_RADIUS, createCircleState, DEFAULT_GOAL_GROUND, goalGroundShare, isGoalGround, isInCircle, MIN_DRIVABLE_SHARE, rollCircle, stepCircles, type Point,
 } from "../src/shared/games/car-arena-race/circles.js";
 import { COUNTDOWN_TICKS, START_LIVES, WIN_FADE_TICKS, WIN_TEXT_TICKS } from "../src/shared/games/car-arena-race/round.js";
 import type { CarArenaRaceSim } from "../src/server/games/car-arena-race/CarArenaRaceSim.js";
@@ -99,9 +99,33 @@ describe("car-arena-race", () => {
           const circle = rollCircle(each, random);
           if (circle.x === each.spawn.x && circle.y === each.spawn.y) continue; // (a map with no spot at all)
           assert.ok(Math.abs(circle.x) <= 960 - CIRCLE_RADIUS && Math.abs(circle.y) <= 540 - CIRCLE_RADIUS, `${each.name}: on screen`);
-          assert.ok(drivableShare(each, circle.x, circle.y) >= MIN_DRIVABLE_SHARE, `${each.name}: drivable`);
+          assert.ok(goalGroundShare(each, circle.x, circle.y) >= MIN_DRIVABLE_SHARE, `${each.name}: drivable`);
         }
       }
+    });
+
+    it("counts only the goal ground the settings pick: building (over road too), road, or dirt", () => {
+      const building = { x: 0, y: 0, width: 100, height: 100, angle: 0 };
+      const withBuilding = { ...map, buildings: [building] };
+      const roadOnly = DEFAULT_GOAL_GROUND;
+      const all = { road: true, building: true, dirt: true };
+      // The default map's crossroads run through the origin: under the building is road
+      assert.ok(isOnRoad(map, 0, 0));
+      assert.ok(!isGoalGround(withBuilding, 0, 0, roadOnly), "building over road: not road");
+      assert.ok(isGoalGround(withBuilding, 0, 0, { road: false, building: true, dirt: false }));
+      assert.ok(isGoalGround(map, 0, 0, roadOnly));
+      assert.ok(!isOnRoad(map, 500, 400));
+      assert.ok(!isGoalGround(map, 500, 400, roadOnly));
+      assert.ok(isGoalGround(map, 500, 400, { road: false, building: false, dirt: true }));
+      assert.ok(!isGoalGround(map, 0, 0, { road: false, building: false, dirt: true }));
+      // Dirt only: every circle rolled lies at least half on dirt
+      const dirtOnly = { road: false, building: false, dirt: true };
+      const random = seededRandom(5);
+      for (let i = 0; i < 20; i++) {
+        const circle = rollCircle(map, random, undefined, dirtOnly);
+        assert.ok(goalGroundShare(map, circle.x, circle.y, dirtOnly) >= MIN_DRIVABLE_SHARE);
+      }
+      assert.strictEqual(goalGroundShare(withBuilding, 300, 300, all), 1);
     });
 
     /** The circles' state with a green circle at `green`, for cars at the given spots. */
@@ -352,13 +376,32 @@ describe("car-arena-race", () => {
       const client = await colyseus.connectTo(room, { name: "Tester" });
       client.send("setGameSettings", { game: GAME, settings: { map: DEFAULT_ARENA_MAP } });
       await room.waitForNextMessage();
-      assert.deepStrictEqual(JSON.parse(room.state.gameSettings.get(GAME)), { map: DEFAULT_ARENA_MAP, cpus: true });
+      const defaults = { map: DEFAULT_ARENA_MAP, cpus: true, goalGround: DEFAULT_GOAL_GROUND };
+      assert.deepStrictEqual(JSON.parse(room.state.gameSettings.get(GAME)), defaults);
       client.send("setGameSettings", { game: GAME, settings: { map: "no-such-map" } });
       await room.waitForNextMessage();
-      assert.deepStrictEqual(JSON.parse(room.state.gameSettings.get(GAME)), { map: DEFAULT_ARENA_MAP, cpus: true }, "unchanged");
+      assert.deepStrictEqual(JSON.parse(room.state.gameSettings.get(GAME)), defaults, "unchanged");
       client.send("setGameSettings", { game: GAME, settings: { map: DEFAULT_ARENA_MAP, cpus: false } });
       await room.waitForNextMessage();
-      assert.deepStrictEqual(JSON.parse(room.state.gameSettings.get(GAME)), { map: DEFAULT_ARENA_MAP, cpus: false });
+      assert.deepStrictEqual(JSON.parse(room.state.gameSettings.get(GAME)), { ...defaults, cpus: false });
+    });
+
+    it("takes the goal ground in the settings: missing fields default, all off or non-booleans are ignored", async () => {
+      const room = await colyseus.createRoom<GameSelectionRoomState>("my_room", {});
+      const client = await colyseus.connectTo(room, { name: "Tester" });
+      const ground = () => JSON.parse(room.state.gameSettings.get(GAME)).goalGround;
+      client.send("setGameSettings", { game: GAME, settings: { goalGround: { dirt: true } } });
+      await room.waitForNextMessage();
+      assert.deepStrictEqual(ground(), { road: true, building: false, dirt: true });
+      client.send("setGameSettings", { game: GAME, settings: { goalGround: { road: false, building: false, dirt: false } } });
+      await room.waitForNextMessage();
+      assert.deepStrictEqual(ground(), { road: true, building: false, dirt: true }, "all off: unchanged");
+      client.send("setGameSettings", { game: GAME, settings: { goalGround: { road: "yes" } } });
+      await room.waitForNextMessage();
+      assert.deepStrictEqual(ground(), { road: true, building: false, dirt: true }, "not a boolean: unchanged");
+      client.send("setGameSettings", { game: GAME, settings: { goalGround: { road: false, building: true } } });
+      await room.waitForNextMessage();
+      assert.deepStrictEqual(ground(), { road: false, building: true, dirt: false });
     });
 
     it("clears the cars when the game ends", async () => {

@@ -1,3 +1,4 @@
+import { DEFAULT_GOAL_GROUND, type GoalGround } from "./circles.js";
 import type { ArenaMap } from "./map.js";
 import { arenaMap, ARENA_MAPS, DEFAULT_ARENA_MAP } from "./maps.js";
 
@@ -10,19 +11,40 @@ export interface CarArenaRaceSettings {
   map: string;
   /** Fill the seats no player takes with CPU drivers (`CpuDriver.ts` on the server). */
   cpus: boolean;
+  /** Which ground a green circle may be placed on (`circles.ts`); at least one is on. */
+  goalGround: GoalGround;
 }
 
-export const DEFAULT_ARENA_SETTINGS: CarArenaRaceSettings = { map: DEFAULT_ARENA_MAP, cpus: true };
+export const DEFAULT_ARENA_SETTINGS: CarArenaRaceSettings = {
+  map: DEFAULT_ARENA_MAP, cpus: true, goalGround: DEFAULT_GOAL_GROUND,
+};
+
+/** `goalGround` from untrusted input: a missing field gets its default; all off is invalid. */
+function sanitizeGoalGround(raw: unknown): GoalGround | undefined {
+  if (raw === undefined) return DEFAULT_GOAL_GROUND;
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const ground = { ...DEFAULT_GOAL_GROUND };
+  for (const key of Object.keys(ground) as (keyof GoalGround)[]) {
+    const value = (raw as Record<string, unknown>)[key];
+    if (value === undefined) continue;
+    if (typeof value !== "boolean") return undefined;
+    ground[key] = value;
+  }
+  return ground.road || ground.building || ground.dirt ? ground : undefined;
+}
 
 /**
  * Settings from untrusted input (a client message), or undefined if they aren't valid. A missing
- * `map` / `cpus` gets its default.
+ * `map` / `cpus` / `goalGround` (or one of its fields) gets its default.
  */
 export function sanitizeArenaSettings(raw: unknown): CarArenaRaceSettings | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
-  const { map = DEFAULT_ARENA_MAP, cpus = DEFAULT_ARENA_SETTINGS.cpus } = raw as { map?: unknown, cpus?: unknown };
+  const { map = DEFAULT_ARENA_MAP, cpus = DEFAULT_ARENA_SETTINGS.cpus, goalGround: rawGround } =
+    raw as { map?: unknown, cpus?: unknown, goalGround?: unknown };
   if (typeof map !== "string" || !Object.hasOwn(ARENA_MAPS, map) || typeof cpus !== "boolean") return undefined;
-  return { map, cpus };
+  const goalGround = sanitizeGoalGround(rawGround);
+  if (!goalGround) return undefined;
+  return { map, cpus, goalGround };
 }
 
 /** The settings in a room state's JSON (missing or broken: the defaults). */

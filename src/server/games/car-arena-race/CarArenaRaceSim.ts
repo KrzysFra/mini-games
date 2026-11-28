@@ -1,7 +1,7 @@
 import type { InputAPI, StepContext } from "colyseus";
 import { setBuildingBodies } from "../../../shared/games/car-arena-race/building.js";
 import {
-  createCircleState, startCircles, stepCircles, type CircleState, type Point,
+  createCircleState, startCircles, stepCircles, type CircleState, type GoalGround, type Point,
 } from "../../../shared/games/car-arena-race/circles.js";
 import type { ArenaMap } from "../../../shared/games/car-arena-race/map.js";
 import {
@@ -53,6 +53,8 @@ export class CarArenaRaceSim implements ServerMiniGame {
   /** Reused: the centers of the cars still in the round. */
   private positions = new Map<string, Point>();
   private fillWithCpus: boolean;
+  /** Which ground green circles may be placed on (the settings' `goalGround`). */
+  private goalGround: GoalGround;
   /** CPU drivers by car id, and their names. */
   private cpus = new Map<string, { driver: CpuDriver, name: string, input: CarInput }>();
   private navGrid: NavGrid | undefined;
@@ -63,6 +65,7 @@ export class CarArenaRaceSim implements ServerMiniGame {
     const settings = parseArenaSettings(state.gameSettings.get("car-arena-race"));
     this.map = arenaMap(settings.map);
     this.fillWithCpus = settings.cpus;
+    this.goalGround = settings.goalGround;
     setBuildingBodies(this.world, this.map.buildings ?? []);
     this.spawns = rollSpawnPoses(this.random, this.map.spawn);
     state.carRound = 0;
@@ -149,10 +152,10 @@ export class CarArenaRaceSim implements ServerMiniGame {
 
     // The circles run from the match's start until there's a winner
     if (this.state.carWinner === "" && this.state.carRoundTick >= COUNTDOWN_TICKS) {
-      if (!this.circles.green) { startCircles(this.circles, this.map, this.random); }
+      if (!this.circles.green) { startCircles(this.circles, this.map, this.random, this.goalGround); }
       this.positions.clear();
       for (const [id, body] of this.world.cars) { this.positions.set(id, body.position); }
-      for (const id of stepCircles(this.circles, this.map, this.positions, this.random)) { this.loseLife(id); }
+      for (const id of stepCircles(this.circles, this.map, this.positions, this.random, this.goalGround)) { this.loseLife(id); }
       this.syncCircles();
       this.syncDanger();
     }

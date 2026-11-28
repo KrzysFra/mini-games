@@ -397,7 +397,7 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   top speed; `isOnRoad(map, x, y)`) and a spawn point. Maps are `shared/games/car-arena-race/maps/<name>.json`
   (made with the map editor dev tool, committed, so they deploy), listed by the generated `maps/index.ts`
   (`MAP_FILES`), sanitized into `ARENA_MAPS` (`maps.ts`); default `crossroads` (two 4000 straights crossing at
-  the origin). The room's settings (`{ map, cpus }`, `settings.ts`; missing fields = defaults) pick the map (a name in `ARENA_MAPS`; the editor is
+  the origin). The room's settings (`{ map, cpus, goalGround }`, `settings.ts`; missing fields = defaults) pick the map (a name in `ARENA_MAPS`; the editor is
   one button per map, every change sends the whole settings) and "Fill with CPUs" (`cpus`, default on, a toggle button):
   every seat no player takes gets a server-side CPU car (`CpuDriver.ts`; car id `cpu:<n>`, named "CPU <n>", not a
   player; topped up at game start and each new round; a player joining a full game takes a CPU's seat). A CPU heads
@@ -414,8 +414,10 @@ through the nearest open cell, `openCellNear`), replanned every 10 ticks, steeri
   change) during a `COUNTDOWN_TICKS` (5 s) countdown in which `stepArenaRound` ignores all inputs (each client blinks
   its own local players' cars meanwhile, `COUNTDOWN_BLINK_HZ`, so players spot theirs). Then the circles
   (`circles.ts`, server only, `state.greenShown/X/Y`, `orangeShown/X/Y`, `Car.danger`): a green circle
-  (`CIRCLE_RADIUS` 70) at a random on-screen spot with >= 50% drivable ground (road, not in a building; `rollCircle`,
-  away from the orange one). The first car to reach it (center inside) turns it orange and a new green one appears;
+  (`CIRCLE_RADIUS` 70) at a random on-screen spot with >= 50% goal ground (`rollCircle`, away from the orange one).
+  Goal ground is the settings' `goalGround` (`GoalGround` `{ road, building, dirt }`, check boxes Road / Building /
+  None, at least one on; default road only): each point is building (inside one, even over road), else road, else
+  dirt (`isGoalGround`, `goalGroundShare`). The first car to reach it (center inside) turns it orange and a new green one appears;
   every other car is in danger (red pulsing "!" above it) until it reaches the orange one. Once one car is left in
   danger it loses a life and the orange circle goes (so with two cars the one left behind loses right away); the
   green one reached while the orange one is there: everyone in danger loses a life. At most one life per tick.
