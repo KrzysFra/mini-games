@@ -10,11 +10,11 @@ import { cameraCenter, isOutOfView } from "./camera.js";
 import { COUNTDOWN_TICKS, destructionFrontS, isDestroyed } from "./destruction.js";
 import { MAP_BLOCKS, spawnPoint, type SpawnPoint } from "./map.js";
 import {
-  lanePoint, MAX_OBSTACLES, OBSTACLE_KEEP_GAP, OBSTACLE_MAX_LANE, OBSTACLE_SEGMENT, obstacleInput, obstacleSpawnSpeed, rollObstacle,
+  laneOffsetAt, lanePoint, MAX_OBSTACLES, OBSTACLE_KEEP_GAP, OBSTACLE_MAX_LANE, OBSTACLE_SEGMENT, obstacleInput, obstacleSpawnSpeed, rollObstacle,
   DEFAULT_OBSTACLE_WEIGHT_STEPS, type ObstacleTraits, type ObstacleWeightSteps,
 } from "./obstacles.js";
 import {
-  ensureRoadAround, getRoad, isOnRoad, pruneRoad, roadEnd, ROAD_RADIUS, START_STRAIGHT_LENGTH, type Road, type RoadSample,
+  ensureRoadAround, getRoad, isOnRoad, pruneRoad, roadEnd, ROAD_RADIUS, START_STRAIGHT_LENGTH, type Road, type RoadSample, type RoadStyle,
 } from "./road.js";
 
 const { Bodies, Composite, Engine } = Matter;
@@ -189,10 +189,10 @@ export function spawnObstacles(world: CarWorld, frontS: number, spawned: string[
     const speed = obstacleSpawnSpeed(roll);
     // Its lane, or (wrong way, with a car coming in it) the first of a few others that's clear
     const lanes = speed < 0 ? [roll.lane, -roll.lane, OBSTACLE_MAX_LANE, -OBSTACLE_MAX_LANE, 0] : [roll.lane];
-    const lane = lanes.find(l => !isTaken(world, lanePoint(road, roll.s, l, scratchSpawn), speed < 0));
+    const lane = lanes.find(l => !isTaken(world, lanePoint(road, roll.s, laneOffsetAt(road, roll.s, l), scratchSpawn), speed < 0));
     if (lane === undefined) continue;
     roll.lane = lane;
-    const at = lanePoint(road, roll.s, lane, scratchSpawn);
+    const at = lanePoint(road, roll.s, laneOffsetAt(road, roll.s, lane), scratchSpawn);
     const id = `o${segment}`;
     addObstacle(world, id, roll, freeObstacleSlot(world), {
       x: at.x, y: at.y, angle: speed < 0 ? at.heading + Math.PI : at.heading,
@@ -248,9 +248,9 @@ function dropLostObstacles(world: CarWorld, frontS: number, removed: string[]): 
   for (const id of removed) removeObstacle(world, id);
 }
 
-/** Point the world at this round's road (a client follows `roadSeed`; `getRoad` caches per seed). */
-export function useRoadSeed(world: CarWorld, seed: number): void {
-  if (world.road.seed !== seed) world.road = getRoad(seed);
+/** Point the world at this round's road (a client follows `roadSeed` and the room's road style; `getRoad` caches). */
+export function useRoadSeed(world: CarWorld, seed: number, style: RoadStyle = "classic"): void {
+  if (world.road.seed !== seed || world.road.style !== style) world.road = getRoad(seed, style);
 }
 
 /** Reused by `stepCarWorld` (single-threaded, never kept). */

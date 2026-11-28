@@ -2,7 +2,9 @@ import type { InputHandle, Room } from '@colyseus/sdk'
 import { MAX_PLAYERS_PER_ROOM, SANDBOX_CPU_PLAYERS, TICK_RATE } from '@shared/constants'
 import { destructionFrontS } from '@shared/games/car-roquelike/destruction'
 import { cameraCenter, VIEW_HALF_HEIGHT, VIEW_HALF_WIDTH } from '@shared/games/car-roquelike/camera'
-import { getRoad, roadDistanceAt, roadPointAt, type Road } from '@shared/games/car-roquelike/road'
+import { ROAD_WIDTH } from '@shared/games/car-roquelike/constants'
+import { getRoad, roadDistanceAt, roadHalfWidthAt, roadPointAt, type Road } from '@shared/games/car-roquelike/road'
+import { roadStyleFor } from '@shared/games/car-roquelike/settings'
 import type { GameInputLike } from '@shared/local-players'
 import { client } from '@core/network'
 
@@ -20,6 +22,7 @@ interface CpuStateView {
   cars: Map<string, CpuCarView>
   carRoundTick: number
   roadSeed: number
+  gameSettings: Map<string, string>
 }
 
 /** How a CPU drives: which side of the road it keeps to, and how much it goes for nearby cars. */
@@ -80,14 +83,16 @@ class CpuDriver {
     const car = state?.cars?.get(this.room.sessionId)
     if (!car || car.eliminated) return
 
-    const road = getRoad(state.roadSeed)
+    const road = getRoad(state.roadSeed, roadStyleFor(state.gameSettings?.get('car-roquelike')))
     const frontS = destructionFrontS(state.carRoundTick)
     const s = roadDistanceAt(road, car.x, car.y, frontS)
     const speed = Math.hypot(car.vx, car.vy)
     const p = roadPointAt(road, s + LOOKAHEAD_BASE + speed * LOOKAHEAD_PER_SPEED, roadPoint)
 
     // (-sin, cos) is the right-hand side of the heading (+y is down)
-    const lane = this.personality.lane + Math.sin(state.carRoundTick * WEAVE_RATE + this.weavePhase) * WEAVE_AMPLITUDE
+    // (Scaled with the road's width there: a "lanes" road may be narrower)
+    const lane = (this.personality.lane + Math.sin(state.carRoundTick * WEAVE_RATE + this.weavePhase) * WEAVE_AMPLITUDE)
+      * roadHalfWidthAt(road, p.s) / (ROAD_WIDTH / 2)
     let dx = p.x - Math.sin(p.heading) * lane - car.x
     let dy = p.y + Math.cos(p.heading) * lane - car.y
     let length = Math.hypot(dx, dy) || 1

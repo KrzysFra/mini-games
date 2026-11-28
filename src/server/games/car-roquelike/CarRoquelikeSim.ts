@@ -6,8 +6,8 @@ import {
   spawnObstacles, stepCarRound, type CarWorld,
 } from "../../../shared/games/car-roquelike/physics.js";
 import { destructionFrontS } from "../../../shared/games/car-roquelike/destruction.js";
-import { buildRoad } from "../../../shared/games/car-roquelike/road.js";
-import { obstacleWeightStepsFor } from "../../../shared/games/car-roquelike/settings.js";
+import { buildRoad, type RoadStyle } from "../../../shared/games/car-roquelike/road.js";
+import { obstacleWeightStepsFor, roadStyleFor } from "../../../shared/games/car-roquelike/settings.js";
 import { WIN_FADE_TICKS, WIN_TEXT_TICKS } from "../../../shared/games/car-roquelike/constants.js";
 import {
   Car, ObstacleCar, type GameInput, type GameSelectionRoomState,
@@ -28,10 +28,13 @@ export class CarRoquelikeSim implements ServerMiniGame {
   private isDriving = (id: string) => this.world.cars.has(id);
   /** The most cars this round has had: a winner is only declared in a round of two or more. */
   private roundCars = 0;
+  /** What the road is made of (the room's settings). */
+  private roadStyle: RoadStyle;
 
   constructor(private state: GameSelectionRoomState) {
     // The room's settings can only change during selection, so they hold for the whole game
     this.world.obstacleWeights = obstacleWeightStepsFor(state.gameSettings.get("car-roquelike"));
+    this.roadStyle = roadStyleFor(state.gameSettings.get("car-roquelike"));
     state.carRound = 0;
     state.carRoundTick = 0;
     this.clearWinner();
@@ -175,7 +178,7 @@ export class CarRoquelikeSim implements ServerMiniGame {
   private newRoad() {
     this.state.roadSeed = Math.floor(Math.random() * 0x100000000) >>> 0;
     // Its own instance (not the shared `getRoad` cache): the road grows and prunes with this room's front
-    this.world.road = buildRoad(this.state.roadSeed);
+    this.world.road = buildRoad(this.state.roadSeed, this.roadStyle);
     // The old road's obstacles go with it; the new road's spawn as it comes into play
     clearObstacles(this.world);
     this.state.obstacles.clear();

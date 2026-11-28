@@ -2,7 +2,7 @@ import { CAR_LENGTH, CAR_MAX_SPEED, CAR_WIDTH } from "../cars/constants.js";
 import { clamp, type CarInput } from "../cars/controls.js";
 import { ROAD_WIDTH } from "./constants.js";
 import { chunkHash } from "./destruction.js";
-import { ensureRoad, roadDistanceAt, roadPointAt, type Road, type RoadSample } from "./road.js";
+import { ensureRoad, roadDistanceAt, roadHalfWidthAt, roadPointAt, type Road, type RoadSample } from "./road.js";
 
 /**
  * Obstacle cars: computer-driven cars spawned on new road (server-side, `spawnObstacles` in
@@ -188,12 +188,21 @@ export function lanePoint(road: Road, s: number, lane: number, out: RoadSample =
 }
 
 /**
+ * An obstacle's lane (`ObstacleTraits.lane`, an offset on a `ROAD_WIDTH` road) where the road is
+ * `halfWidth` wide each side: scaled with it, so it stays on a narrower "lanes" road (unchanged on a full-width one).
+ */
+export const laneOffset = (halfWidth: number, lane: number) => lane * (halfWidth / (ROAD_WIDTH / 2));
+
+/** `laneOffset` `s` along the road. */
+export const laneOffsetAt = (road: Road, s: number, lane: number) => laneOffset(roadHalfWidthAt(road, s), lane);
+
+/**
  * Brown: the gap it keeps to every other car (bumper to bumper ahead/behind, side to side beside):
  * one car length. Only by steering: it always drives at its own speed.
  */
 export const OBSTACLE_KEEP_GAP = CAR_LENGTH;
-/** Furthest a brown car moves off its lane to keep its gap (stays this far inside the road's edge). */
-const DODGE_MAX_LANE = ROAD_WIDTH / 2 - CAR_WIDTH;
+/** A brown car moving off its lane to keep its gap stays this far inside the road's edge. */
+const DODGE_EDGE_MARGIN = CAR_WIDTH;
 /** Steps ahead a brown car looks for cars it's closing in on (or that are closing in on it). */
 const DODGE_TIME = 25;
 /** Other cars further than this (center to center) are ignored. */
@@ -298,7 +307,9 @@ export function obstacleInput(
   }
   const ownSpeed = self.velocity.x * fx + self.velocity.y * fy;
   const ownLane = (x - here.x) * -fy + (y - here.y) * fx;
-  const homeLane = traits.lane * direction;
+  const halfWidth = roadHalfWidthAt(road, s);
+  const homeLane = laneOffset(halfWidth, traits.lane) * direction;
+  const dodgeMaxLane = Math.max(0, halfWidth - DODGE_EDGE_MARGIN);
 
   const corridor = CAR_WIDTH + OBSTACLE_KEEP_GAP;
   // The most any car asks it to move over, each way (squeezed from both sides, they cancel out)
@@ -308,8 +319,8 @@ export function obstacleInput(
   /** Bumper gap to the nearest car ahead it's swerving around. */
   let dodgeAhead = Infinity;
   /** Lanes it may head for: inside the road's edges, and clear of cars alongside. */
-  let minLane = -DODGE_MAX_LANE;
-  let maxLane = DODGE_MAX_LANE;
+  let minLane = -dodgeMaxLane;
+  let maxLane = dodgeMaxLane;
   for (const other of avoidsCars ? others : NO_CARS) {
     if (other === self) continue;
     const rx = other.position.x - x;
@@ -329,8 +340,8 @@ export function obstacleInput(
       dodging = true;
       const otherLane = ownLane + side;
       let toRight = Math.abs(side) > 1e-3 ? side < 0 : ownLane <= 0;
-      if (toRight && otherLane + corridor > DODGE_MAX_LANE) toRight = false;
-      else if (!toRight && otherLane - corridor < -DODGE_MAX_LANE) toRight = true;
+      if (toRight && otherLane + corridor > dodgeMaxLane) toRight = false;
+      else if (!toRight && otherLane - corridor < -dodgeMaxLane) toRight = true;
       if (toRight) pushRight = Math.max(pushRight, otherLane + corridor - ownLane);
       else pushLeft = Math.max(pushLeft, ownLane - (otherLane - corridor));
       if (along > 0) dodgeAhead = Math.min(dodgeAhead, gap);
@@ -351,7 +362,7 @@ export function obstacleInput(
   const wanted = dodging ? ownLane + pushRight - pushLeft : homeLane;
   let lane = minLane > maxLane ? ownLane : clamp(wanted, minLane, maxLane);
   if (oncoming.some(otherLane => Math.abs(lane - otherLane) < corridor)) {
-    lane = clamp(wanted, -DODGE_MAX_LANE, DODGE_MAX_LANE);
+    lane = clamp(wanted, -dodgeMaxLane, dodgeMaxLane);
   }
   oncoming.length = 0;
   // Swerving around a car ahead: be over halfway there, for a sharper swerve

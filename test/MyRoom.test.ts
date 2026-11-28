@@ -224,7 +224,7 @@ describe("testing your Colyseus app", () => {
     });
     await room.waitForNextMessage();
     assert.deepStrictEqual(JSON.parse(room.state.gameSettings.get("car-roquelike")),
-      { obstacleWeights: [[0, { brown: 2 }], [1000, { black: 10 }]] }, "clamped, unknown kinds dropped");
+      { obstacleWeights: [[0, { brown: 2 }], [1000, { black: 10 }]], roadStyle: "classic" }, "clamped, unknown kinds dropped");
     assert.strictEqual(room.state.players.get(client1.sessionId).ready, false);
 
     client1.send("setGameSettings", { game: "car-roquelike", settings: { obstacleWeights: "lots" } });

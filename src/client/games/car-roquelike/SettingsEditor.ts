@@ -37,13 +37,26 @@ const WEIGHT_STEPS = { large: 1, small: 0.1 }
 const hex = (color: number) => `#${color.toString(16).padStart(6, '0')}`
 
 /**
- * car-roquelike's settings: the obstacle weights table (`OBSTACLE_WEIGHTS`), one row per step:
+ * car-roquelike's settings: the road style (a toggle button), and the obstacle weights table (`OBSTACLE_WEIGHTS`), one row per step:
  * its distance (from the previous row's start) and each kind's weight. Rows can be added and
  * deleted. Every change sends the whole table; the room state's copy is what's shown.
  */
 export function createCarSettingsEditor(send: (settings: object | null) => void,
   controlsChanged: () => void): SettingsEditor {
   const element = document.createElement('div')
+
+  const roadHelp = document.createElement('div')
+  roadHelp.textContent = 'The road: plain straights and corners, or lane roads (as in car arena race) whose lane count ' +
+    'changes as you go.'
+  Object.assign(roadHelp.style, { font: `22px ${FONT_FAMILY}`, color: '#9fb3bb', marginBottom: '16px', lineHeight: '1.35' })
+  element.appendChild(roadHelp)
+  const roadButton = createHtmlButton('', () => {
+    const settings = { ...shown, roadStyle: shown.roadStyle === 'lanes' ? 'classic' : 'lanes' } as const
+    render(settings)
+    send(settings)
+  })
+  roadButton.style.marginBottom = '32px'
+  element.appendChild(roadButton)
 
   const help = document.createElement('div')
   help.textContent = 'Obstacle spawn weights along the road. Each row applies from its start until the next one ' +
@@ -104,7 +117,7 @@ export function createCarSettingsEditor(send: (settings: object | null) => void,
 
   /** Show a changed table right away (as the server will sanitize it) and send it. */
   const commit = (rows: Row[]) => {
-    const settings = sanitizeCarSettings({ obstacleWeights: rows })
+    const settings = sanitizeCarSettings({ ...shown, obstacleWeights: rows })
     if (!settings) return
     render(settings)
     send(settings)
@@ -158,6 +171,7 @@ export function createCarSettingsEditor(send: (settings: object | null) => void,
   /** Bring the table in line with `settings`. */
   const render = (settings: CarRoquelikeSettings) => {
     shown = settings
+    roadButton.textContent = `Road: ${settings.roadStyle === 'lanes' ? 'Lane roads' : 'Classic'}`
     const rows = settings.obstacleWeights
     const rowCount = views.length
     while (views.length < rows.length) views.push(createRow())
@@ -188,6 +202,7 @@ export function createCarSettingsEditor(send: (settings: object | null) => void,
     const numberControl = (key: string, field: NumberField, steps: typeof WEIGHT_STEPS) =>
       ({ key, element: field.element, ...steps, step: (delta: number) => stepField(field, delta) })
     return [
+      { key: 'road', element: roadButton },
       ...views.flatMap((view, i) => [
         numberControl(`${i}.distance`, view.distance, DISTANCE_STEPS),
         ...KIND_LIST.map(kind => numberControl(`${i}.${kind}`, view.weights[kind], WEIGHT_STEPS)),

@@ -81,11 +81,13 @@ export class RoadView {
     for (const drawn of this.pieces) drawn.graphics.setVisible(Geom.Rectangle.Overlaps(view, drawn.bounds))
   }
 
-  /** (Re)draw a piece from `fromS` (along the road) to its end: asphalt, edge lines, dashes. */
+  /** (Re)draw a piece from `fromS` (along the road) to its end: asphalt, edge lines, center line. */
   private drawPiece(drawn: DrawnPiece, fromS: number) {
     const { piece } = drawn
     drawn.drawnFrom = fromS
-    drawRoadPiece(drawn.graphics.clear(), piece, { width: ROAD_WIDTH, fromU: fromS - piece.startS, startS: piece.startS }, drawn.bounds)
+    // (A "lanes" road's pieces: lanes in alternating grays, a double yellow center line)
+    drawRoadPiece(drawn.graphics.clear(), piece,
+      { width: ROAD_WIDTH, lanes: piece.lanes, fromU: fromS - piece.startS, startS: piece.startS }, drawn.bounds)
   }
 }
 

@@ -2,6 +2,8 @@ import {
   CAMERA_AHEAD_OF_FRONT, ROAD_WIDTH, RUNNING_START_DISTANCE, VIEW_HALF_HEIGHT, VIEW_HALF_WIDTH,
 } from "./constants.js";
 import { pointOnPieceShape, type RoadPieceShape } from "../cars/road-piece.js";
+import { LANE_WIDTH } from "../cars/constants.js";
+import { LANE_STEP, MAX_LANES } from "../car-arena-race/map-piece.js";
 
 /**
  * The randomly generated, endless road: a chain of straights and corners. It starts at the origin
@@ -34,7 +36,17 @@ import { pointOnPieceShape, type RoadPieceShape } from "../cars/road-piece.js";
  *
  * Angles are screen angles like a car's: 0 = east, +π/2 = south (+y is down), so north is -π/2
  * and a positive turn is clockwise (to the right).
+ *
+ * Two styles (the room's settings, `RoadStyle`): "classic", every piece `ROAD_WIDTH` wide; or "lanes",
+ * car-arena-race's `road` segments chained: two parts each (the odd and the following even piece), with
+ * lanes (`LANE_WIDTH` each). The first part keeps the lanes the road has; the second may go to another
+ * count (`LANE_CHANGE_CHANCE`, `LANE_ROAD_MIN_LANES..MAX_LANES`, wide counts `WIDE_LANE_WEIGHT` times as likely), narrowing or widening evenly about the
+ * centerline. The widest is `ROAD_WIDTH`, so the clearance rules hold for both.
  */
+
+/** What the road is made of; see above. */
+export type RoadStyle = "classic" | "lanes";
+export const ROAD_STYLES: readonly RoadStyle[] = ["classic", "lanes"];
 
 export const STRAIGHT_MIN_LENGTH = 180;
 export const STRAIGHT_MAX_LENGTH = 900;
@@ -48,6 +60,19 @@ export const CORNER_MAX_TURN = (160 * Math.PI) / 180;
  * cars' running start, so this is more than enough).
  */
 export const START_STRAIGHT_LENGTH = RUNNING_START_DISTANCE + 1080;
+
+/** "lanes" roads: the fewest lanes a segment narrows to (the most is `MAX_LANES`, as wide as `ROAD_WIDTH`). */
+export const LANE_ROAD_MIN_LANES = 4;
+/** "lanes" roads: the start straight (the spawn grid's) has this many lanes. */
+export const LANE_ROAD_START_LANES = MAX_LANES;
+/** "lanes" roads: the chance a segment's second part goes to another lane count. */
+export const LANE_CHANGE_CHANCE = 0.5;
+/** "lanes" roads: a lane count of at least this is wide... */
+export const WIDE_LANES = 6;
+/** ...and `WIDE_LANE_WEIGHT` times as likely to be picked as a narrow one (fewer lanes). */
+export const WIDE_LANE_WEIGHT = 4;
+/** How likely a lane count is picked when a segment changes lanes (relative). */
+export const laneCountWeight = (lanes: number) => (lanes >= WIDE_LANES ? WIDE_LANE_WEIGHT : 1);
 
 /**
  * Road in play reaches this far behind the camera, along the road; and road this close (straight
@@ -118,8 +143,17 @@ const MAX_RING = 6;
 const CHECK_RINGS_X = Math.ceil(Math.max(CLEARANCE, VIEW_REACH_X) / CELL) + 1;
 const CHECK_RINGS_Y = Math.ceil(Math.max(CLEARANCE, VIEW_REACH_Y) / CELL) + 1;
 
-/** A piece of the road (`../cars/road-piece.ts`) and where it starts along the road. */
-export type RoadPiece = RoadPieceShape & { startS: number };
+/** A lane road piece's lanes: `from` at its start, `to` at its end (evenly in between). */
+export interface PieceLanes {
+  from: number;
+  to: number;
+}
+
+/**
+ * A piece of the road (`../cars/road-piece.ts`) and where it starts along the road; a "lanes" road's
+ * pieces have `lanes` (else they're `ROAD_WIDTH` wide).
+ */
+export type RoadPiece = RoadPieceShape & { startS: number, lanes?: PieceLanes };
 
 /** A point on the centerline: position, heading and distance along the road. */
 export interface RoadSample {
@@ -127,6 +161,8 @@ export interface RoadSample {
   y: number;
   heading: number;
   s: number;
+  /** The road's half width there (set on the road's own samples, `samplePiece`). */
+  halfWidth?: number;
 }
 
 /** A chunk's owner (nearest sample), memoized; see `chunkOwnerS`. */
@@ -140,6 +176,7 @@ interface ChunkOwner {
 
 export interface Road {
   seed: number;
+  style: RoadStyle;
   /** Every piece generated so far: the committed ones first, then the generator's pending ones. */
   pieces: RoadPiece[];
   committedPieces: number;
@@ -190,12 +227,22 @@ export function pointOnPiece(piece: RoadPiece, u: number, out: RoadSample = { x:
   return pointOnPieceShape(piece, u, out);
 }
 
+/** A piece's half width at distance `u` into it. */
+export function pieceHalfWidthAt(piece: RoadPiece, u: number): number {
+  if (!piece.lanes) return ROAD_WIDTH / 2;
+  const { from, to } = piece.lanes;
+  const t = piece.length > 0 ? Math.max(0, Math.min(1, u / piece.length)) : 0;
+  return ((from + (to - from) * t) * LANE_WIDTH) / 2;
+}
+
 /** Samples along a piece, every `SAMPLE_STEP` along the whole road (the piece's start, not its end). */
 function samplePiece(piece: RoadPiece): RoadSample[] {
   const samples: RoadSample[] = [];
   const first = Math.ceil(piece.startS / SAMPLE_STEP) * SAMPLE_STEP;
   for (let s = first; s < piece.startS + piece.length; s += SAMPLE_STEP) {
-    samples.push(pointOnPiece(piece, s - piece.startS));
+    const sample = pointOnPiece(piece, s - piece.startS);
+    sample.halfWidth = pieceHalfWidthAt(piece, s - piece.startS);
+    samples.push(sample);
   }
   return samples;
 }
@@ -289,6 +336,35 @@ function rollPiece(rand: () => number, end: RoadSample): RoadPiece {
   return { kind: "corner", ...start, radius, turn, length: radius * Math.abs(turn) };
 }
 
+/**
+ * Roll the next piece of the road (`rollPiece`), and on a "lanes" road its lanes: pieces come in
+ * segments of two parts (odd index: the first part, keeping the lanes the road has; even: the second,
+ * maybe going to another count, `LANE_CHANGE_CHANCE`). By index, so backing out of pieces keeps that.
+ */
+function rollNextPiece(road: Road, end: RoadSample): RoadPiece {
+  const piece = rollPiece(road.rand, end);
+  if (road.style !== "lanes") return piece;
+  const last = road.pieces[road.pieces.length - 1];
+  const lanes = last.lanes?.to ?? LANE_ROAD_START_LANES;
+  let to = lanes;
+  if (road.pieces.length % 2 === 0 && road.rand() < LANE_CHANGE_CHANCE) {
+    // Any other count, by its weight (`laneCountWeight`)
+    let total = 0;
+    for (let count = LANE_ROAD_MIN_LANES; count <= MAX_LANES; count += LANE_STEP) {
+      if (count !== lanes) total += laneCountWeight(count);
+    }
+    let at = road.rand() * total;
+    for (let count = LANE_ROAD_MIN_LANES; count <= MAX_LANES; count += LANE_STEP) {
+      if (count === lanes) continue;
+      to = count;
+      at -= laneCountWeight(count);
+      if (at < 0) break;
+    }
+  }
+  piece.lanes = { from: lanes, to };
+  return piece;
+}
+
 const endOfPieces = (road: Road) => {
   const last = road.pieces[road.pieces.length - 1];
   return last.startS + last.length;
@@ -345,7 +421,7 @@ function generateStep(road: Road) {
   const last = road.pieces[road.pieces.length - 1];
   const end = pointOnPiece(last, last.length);
   for (let attempt = 0; attempt < PIECE_ATTEMPTS; attempt++) {
-    const piece = rollPiece(road.rand, end);
+    const piece = rollNextPiece(road, end);
     const samples = samplePiece(piece);
     if (hasClearance(road, samples)) {
       addPiece(road, piece, samples);
@@ -360,6 +436,7 @@ function generateStep(road: Road) {
     const straight: RoadPiece = {
       kind: "straight", x: end.x, y: end.y, heading: end.heading, startS: end.s, length: STRAIGHT_MAX_LENGTH,
     };
+    if (last.lanes) straight.lanes = { from: last.lanes.to, to: last.lanes.to };
     addPiece(road, straight, samplePiece(straight));
     // Start over from here: else it would back up to the same spot again and again
     road.furthest = endOfPieces(road);
@@ -370,14 +447,15 @@ function generateStep(road: Road) {
   for (let k = 0; k < road.stuck && road.pieces.length > road.committedPieces; k++) removeLastPiece(road);
 }
 
-/** A new road for a seed, with its first piece. Prefer `getRoad`, which caches. */
-export function buildRoad(seed: number): Road {
+/** A new road for a seed and style, with its first piece. Prefer `getRoad`, which caches. */
+export function buildRoad(seed: number, style: RoadStyle = "classic"): Road {
   const road: Road = {
-    seed, pieces: [], committedPieces: 0, committedLength: 0,
+    seed, style, pieces: [], committedPieces: 0, committedLength: 0,
     samples: [], sampleBase: 0, committedSamples: 0, grid: new Map(), chunkCache: new Map(), prunedS: -Infinity,
     rand: random(seed), pieceSamples: [], pieceOpen: [], stuck: 0, furthest: 0,
   };
   const first: RoadPiece = { kind: "straight", x: 0, y: 0, heading: HEADING_NORTH, startS: 0, length: START_STRAIGHT_LENGTH };
+  if (style === "lanes") first.lanes = { from: LANE_ROAD_START_LANES, to: LANE_ROAD_START_LANES };
   addPiece(road, first, samplePiece(first));
   // It's fixed: committed right away, so the generator never backs out of it
   road.committedPieces = 1;
@@ -460,14 +538,15 @@ export function pruneRoad(road: Road, frontS: number) {
   }
 }
 
-const roadCache = new Map<number, Road>();
+const roadCache = new Map<string, Road>();
 
-/** The road for a seed (kept per seed, for the last few seeds). */
-export function getRoad(seed: number): Road {
-  let road = roadCache.get(seed);
+/** The road for a seed and style (kept for the last few). */
+export function getRoad(seed: number, style: RoadStyle = "classic"): Road {
+  const key = `${style}:${seed}`;
+  let road = roadCache.get(key);
   if (!road) {
-    road = buildRoad(seed);
-    roadCache.set(seed, road);
+    road = buildRoad(seed, style);
+    roadCache.set(key, road);
     if (roadCache.size > 3) roadCache.delete(roadCache.keys().next().value);
   }
   return road;
@@ -480,6 +559,12 @@ export function getRoad(seed: number): Road {
 export function roadPointAt(road: Road, s: number, out: RoadSample = { x: 0, y: 0, heading: 0, s: 0 }): RoadSample {
   const piece = road.pieces[pieceIndexAt(road, s)];
   return pointOnPiece(piece, Math.max(0, Math.min(piece.length, s - piece.startS)), out);
+}
+
+/** The road's half width at distance `s` along the (committed) road, clamped to its ends. */
+export function roadHalfWidthAt(road: Road, s: number): number {
+  const piece = road.pieces[pieceIndexAt(road, s)];
+  return pieceHalfWidthAt(piece, s - piece.startS);
 }
 
 /**
@@ -536,7 +621,6 @@ export function roadDistanceAt(road: Road, x: number, y: number, frontS: number)
   return index < 0 ? roadTail(road, frontS) : sampleAt(road, index).s;
 }
 
-const HALF_WIDTH = ROAD_WIDTH / 2;
 const scratchDist = { dist: 0 };
 
 /**
@@ -548,8 +632,9 @@ export function isOnRoad(road: Road, x: number, y: number, frontS: number): bool
   const tail = roadTail(road, frontS);
   const end = endIndex(road, frontS);
   const index = nearestSampleIndex(road, x, y, tail, end, scratchDist);
-  if (index < 0 || scratchDist.dist > HALF_WIDTH) return false;
+  if (index < 0) return false;
   const sample = sampleAt(road, index);
+  if (scratchDist.dist > sample.halfWidth) return false;
   const along = (x - sample.x) * Math.cos(sample.heading) + (y - sample.y) * Math.sin(sample.heading);
   // Square ends: the start (or, once deleted that far, the tail), and the end of the road in play
   if (sample.s + along < tail) return false;

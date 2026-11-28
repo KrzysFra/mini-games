@@ -6,7 +6,7 @@ import type { CarInput } from '@shared/games/cars/controls'
 import { writeCar, type CarSnapshot } from '@shared/games/cars/world'
 import { COUNTDOWN_TICKS, destructionFrontS } from '@shared/games/car-roquelike/destruction'
 import { MAP_BLOCKS } from '@shared/games/car-roquelike/map'
-import { obstacleWeightStepsFor } from '@shared/games/car-roquelike/settings'
+import { obstacleWeightStepsFor, roadStyleFor } from '@shared/games/car-roquelike/settings'
 import { MAX_OBSTACLES, OBSTACLE_KINDS, OBSTACLE_SEGMENT, obstacleWeight, type ObstacleKind } from '@shared/games/car-roquelike/obstacles'
 import {
   addCar, addObstacle, createCarWorld, destroyCarWorld, FIRST_OBSTACLE_SEGMENT, maintainRoad, nextObstacleSegment,
@@ -341,7 +341,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
   private adoptServerCars(physics: CarWorld) {
     const state = this.state
     if (!state) return
-    useRoadSeed(physics, state.roadSeed)
+    useRoadSeed(physics, state.roadSeed, roadStyleFor(state.gameSettings?.get('car-roquelike')))
     for (const id of physics.cars.keys()) {
       if (!state.cars.get(id) || state.cars.get(id).eliminated) removeCar(physics, id)
     }
@@ -454,7 +454,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
       this.lastRoundTick = roundTick
       this.updateWinFade(state)
       // This round's road, generated ahead of the leading car (the predicted world has every car)
-      useRoadSeed(this.carWorld, state.roadSeed)
+      useRoadSeed(this.carWorld, state.roadSeed, roadStyleFor(state.gameSettings?.get('car-roquelike')))
       maintainRoad(this.carWorld, frontS)
       this.roadView.sync(this.carWorld.road, frontS)
       this.positionObstacles(state, pose)

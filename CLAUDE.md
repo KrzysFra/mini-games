@@ -221,7 +221,13 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   opening the controller setup screen); elsewhere B / Back close it. car-roquelike's steps: distance 500 / 50,
   weights 1 / 0.1. car-roquelike: `{ obstacleWeights }` (`games/car-roquelike/settings.ts`,
   the `OBSTACLE_WEIGHTS` format, the default); the sim reads it at game start into `CarWorld.obstacleWeights`
-  (`obstacleWeightSteps`), and the HUD bar follows it (`obstacleWeightStepsFor`).
+  (`obstacleWeightSteps`), and the HUD bar follows it (`obstacleWeightStepsFor`). Also `roadStyle` (a toggle button;
+  default `"classic"`): `"lanes"` builds the road (`buildRoad(seed, style)` / `getRoad(seed, style)`, `useRoadSeed`;
+  `roadStyleFor`) from car-arena-race's `road` segments chained, two pieces each (odd index: first part, keeps the lanes;
+  even: second part, `LANE_CHANGE_CHANCE` of going to another even count `LANE_ROAD_MIN_LANES` (4)..`MAX_LANES` (10 =
+  `ROAD_WIDTH`), by index so backtracking keeps it); `RoadPiece.lanes` `{ from, to }`, start straight 10 lanes. Width is
+  per sample (`RoadSample.halfWidth`, `isOnRoad`; `roadHalfWidthAt`); obstacle and sandbox CPU lanes scale with it
+  (`laneOffset`: ×1 on a full-width road); `RoadView` draws lane pieces with the lane look (`drawRoadPiece` `lanes`).
 - Room `phase`: `"selection"` → `"playing"` once every player is ready (checked on `setReady` and on leave).
   Clients follow it: GameSelectionRoom starts the selected game's scene via the registry (`car-roquelike` →
   `CarRoquelikeGame`, the placeholder entries → `PlaceholderGame`), which goes back if the phase returns to `"selection"`.

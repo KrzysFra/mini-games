@@ -2,6 +2,7 @@ import {
   DEFAULT_OBSTACLE_WEIGHT_STEPS, KIND_LIST, OBSTACLE_WEIGHTS, obstacleWeightSteps,
   type ObstacleKind, type ObstacleWeights, type ObstacleWeightSteps,
 } from "./obstacles.js";
+import { ROAD_STYLES, type RoadStyle } from "./road.js";
 
 /**
  * car-roquelike's room settings (the gear in the game selection room): stored in the room state
@@ -10,9 +11,11 @@ import {
 export interface CarRoquelikeSettings {
   /** Replaces `OBSTACLE_WEIGHTS` (same format: `[relative distance, { kind → weight }]` rows). */
   obstacleWeights: ObstacleWeights;
+  /** What the road is made of (`road.ts`): plain straights and corners, or lane segments. */
+  roadStyle: RoadStyle;
 }
 
-export const DEFAULT_CAR_SETTINGS: CarRoquelikeSettings = { obstacleWeights: OBSTACLE_WEIGHTS };
+export const DEFAULT_CAR_SETTINGS: CarRoquelikeSettings = { obstacleWeights: OBSTACLE_WEIGHTS, roadStyle: "classic" };
 
 /** Most rows in an obstacle weights table. */
 export const MAX_WEIGHT_ROWS = 32;
@@ -26,8 +29,10 @@ const clampNumber = (value: unknown, max: number): number =>
 
 /** Settings from untrusted input (a client message), or undefined if they aren't settings at all. */
 export function sanitizeCarSettings(raw: unknown): CarRoquelikeSettings | undefined {
-  const rows = (raw as { obstacleWeights?: unknown } | null)?.obstacleWeights;
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { obstacleWeights: rows = OBSTACLE_WEIGHTS, roadStyle: style } = raw as { obstacleWeights?: unknown, roadStyle?: unknown };
   if (!Array.isArray(rows) || rows.length > MAX_WEIGHT_ROWS) return undefined;
+  const roadStyle = ROAD_STYLES.find(known => known === style) ?? DEFAULT_CAR_SETTINGS.roadStyle;
   const obstacleWeights = rows.map(row => {
     const [distance, weights] = Array.isArray(row) ? row : [];
     const clean: Partial<Record<ObstacleKind, number>> = {};
@@ -38,7 +43,7 @@ export function sanitizeCarSettings(raw: unknown): CarRoquelikeSettings | undefi
     }
     return [Math.round(clampNumber(distance, MAX_WEIGHT_DISTANCE)), clean] as const;
   });
-  return { obstacleWeights };
+  return { obstacleWeights, roadStyle };
 }
 
 /** The settings in a room state's JSON (missing or broken: the defaults). */
@@ -61,4 +66,16 @@ export function obstacleWeightStepsFor(json: string | undefined): ObstacleWeight
     cachedSteps = json ? obstacleWeightSteps(parseCarSettings(json).obstacleWeights) : DEFAULT_OBSTACLE_WEIGHT_STEPS;
   }
   return cachedSteps;
+}
+
+let styleJson: string | undefined;
+let cachedStyle: RoadStyle = DEFAULT_CAR_SETTINGS.roadStyle;
+
+/** The road style in a room state's settings JSON (missing or broken: the default; cached for the last JSON seen). */
+export function roadStyleFor(json: string | undefined): RoadStyle {
+  if (json !== styleJson) {
+    styleJson = json;
+    cachedStyle = parseCarSettings(json).roadStyle;
+  }
+  return cachedStyle;
 }

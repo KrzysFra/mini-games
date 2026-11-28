@@ -2,7 +2,7 @@ import assert from "assert";
 import Matter from "matter-js";
 
 import {
-  CAR_LENGTH, CAR_MAX_SPEED, CAR_WIDTH, DIRT_SPEED_FACTOR, PHYSICS_STEP_MS, PHYSICS_SUBSTEPS,
+  CAR_LENGTH, CAR_MAX_SPEED, CAR_WIDTH, DIRT_SPEED_FACTOR, LANE_WIDTH, PHYSICS_STEP_MS, PHYSICS_SUBSTEPS,
 } from "../src/shared/games/cars/constants.js";
 import { ROAD_WIDTH, RUNNING_START_DISTANCE } from "../src/shared/games/car-roquelike/constants.js";
 import { SPAWN_POINTS, SPAWN_STAGGER_MAX, SPAWN_STAGGER_MIN, spawnPoint, spawnSlot } from "../src/shared/games/car-roquelike/map.js";
@@ -12,7 +12,7 @@ import {
 } from "../src/shared/games/car-roquelike/destruction.js";
 import {
   buildRoad, cameraS, CORNER_MAX_RADIUS, CORNER_MAX_TURN, CORNER_MIN_RADIUS, ensureRoad, ensureRoadAround, isOnRoad, ownerWindowStart,
-  piecesInPlay, pointOnPiece, pruneRoad, ROAD_AHEAD, ROAD_BEHIND, ROAD_RADIUS, roadDistanceAt, roadEnd, roadPointAt, roadTail, sampleAt, START_STRAIGHT_LENGTH, STRAIGHT_MAX_LENGTH, STRAIGHT_MIN_LENGTH, type Road,
+  LANE_ROAD_MIN_LANES, LANE_ROAD_START_LANES, piecesInPlay, pointOnPiece, pruneRoad, ROAD_AHEAD, ROAD_BEHIND, ROAD_RADIUS, roadDistanceAt, roadEnd, roadHalfWidthAt, roadPointAt, roadTail, sampleAt, START_STRAIGHT_LENGTH, STRAIGHT_MAX_LENGTH, STRAIGHT_MIN_LENGTH, type Road,
 } from "../src/shared/games/car-roquelike/road.js";
 import { resolveCarControls, type CarInput } from "../src/shared/games/cars/controls.js";
 import {
@@ -254,6 +254,107 @@ describe("car-roquelike physics", () => {
         }
         assert.ok(prev > 18_000, `seed ${seed}: the tail followed (at ${prev})`);
       }
+    });
+  });
+
+  describe("lane roads", () => {
+    const laneRoad = (seed: number, length: number) => {
+      const road = buildRoad(seed, "lanes");
+      ensureRoad(road, length);
+      return road;
+    };
+    const committed = (road: Road) => road.pieces.slice(0, road.committedPieces);
+    const road = laneRoad(4242, 45_000);
+
+    it("leaves the classic road as it was: no lanes, the same pieces", () => {
+      const classic = buildRoad(4242);
+      ensureRoad(classic, 27_000);
+      assert.ok(committed(classic).every(piece => piece.lanes === undefined));
+      assert.strictEqual(classic.style, "classic");
+    });
+
+    it("is the same for the same seed, however it's generated", () => {
+      assert.deepStrictEqual(committed(laneRoad(4242, 45_000)), committed(road));
+      const bitByBit = buildRoad(4242, "lanes");
+      for (let front = 0; bitByBit.committedLength < 45_000; front += 225) {
+        ensureRoadAround(bitByBit, front);
+        pruneRoad(bitByBit, front);
+      }
+      const n = Math.min(bitByBit.committedPieces, road.committedPieces);
+      assert.deepStrictEqual(bitByBit.pieces.slice(0, n), road.pieces.slice(0, n));
+    });
+
+    it("starts full width, carries the lanes on, and changes them only in a segment's second part", () => {
+      const pieces = committed(road);
+      assert.deepStrictEqual(pieces[0].lanes, { from: LANE_ROAD_START_LANES, to: LANE_ROAD_START_LANES });
+      const counts = new Set<number>();
+      let changes = 0;
+      for (let k = 1; k < pieces.length; k++) {
+        const { from, to } = pieces[k].lanes;
+        assert.strictEqual(from, pieces[k - 1].lanes.to, `piece ${k} starts with the lanes the last one ended with`);
+        for (const lanes of [from, to]) {
+          assert.ok(lanes >= LANE_ROAD_MIN_LANES && lanes <= LANE_ROAD_START_LANES && lanes % 2 === 0, `lanes ${lanes}`);
+          counts.add(lanes);
+        }
+        if (from !== to) {
+          changes++;
+          assert.strictEqual(k % 2, 0, `piece ${k} changes lanes but is a segment's first part`);
+        }
+      }
+      assert.ok(changes > 5, `lanes changed ${changes} times`);
+      assert.ok(counts.size >= 3, `lane counts used: ${[...counts]}`);
+    });
+
+    it("picks wide lane counts (6+) 4 times as often as narrow ones (4)", () => {
+      const picks = new Map<number, number>();
+      for (const seed of [1, 2, 3, 4, 5, 6]) {
+        for (const piece of committed(laneRoad(seed, 150_000))) {
+          if (piece.lanes.from !== piece.lanes.to) picks.set(piece.lanes.to, (picks.get(piece.lanes.to) ?? 0) + 1);
+        }
+      }
+      const narrow = picks.get(4) ?? 0;
+      const wide = [6, 8, 10].map(lanes => picks.get(lanes) ?? 0);
+      // A count is never picked from itself, so per count it's a bit off 4×: about 3..5×
+      for (const count of wide) {
+        assert.ok(count > 2.5 * narrow && count < 6 * narrow, `picks: ${JSON.stringify([...picks])}`);
+      }
+    });
+
+    it("is as wide as its lanes (isOnRoad, roadHalfWidthAt)", () => {
+      const pieces = committed(road);
+      const narrow = pieces.find(piece => piece.lanes.from === piece.lanes.to && piece.lanes.from < LANE_ROAD_START_LANES);
+      assert.ok(narrow, "a narrow piece");
+      const s = narrow.startS + narrow.length / 2;
+      const half = (narrow.lanes.from * LANE_WIDTH) / 2;
+      assert.strictEqual(roadHalfWidthAt(road, s), half);
+      // The road in play around it (front set so the camera is right there)
+      const frontS = s - cameraS(0);
+      ensureRoadAround(road, frontS);
+      const point = pointOnPiece(narrow, narrow.length / 2);
+      const side = (offset: number) => ({
+        x: point.x - Math.sin(point.heading) * offset, y: point.y + Math.cos(point.heading) * offset,
+      });
+      const inside = side(half - 2);
+      const outside = side(half + 2);
+      assert.ok(isOnRoad(road, inside.x, inside.y, frontS), "inside its lanes: road");
+      assert.ok(!isOnRoad(road, outside.x, outside.y, frontS), "just outside: dirt (a classic road would be wider)");
+      assert.ok(half + 2 < ROAD_WIDTH / 2);
+    });
+
+    it("keeps obstacles on the road", () => {
+      const world = createCarWorld(buildRoad(4242, "lanes"));
+      let checked = 0;
+      for (let tick = COUNTDOWN_TICKS; tick < COUNTDOWN_TICKS + 1200; tick++) {
+        const frontS = destructionFrontS(tick);
+        maintainRoad(world, frontS);
+        for (const id of spawnObstacles(world, frontS)) {
+          const { x, y } = world.obstacles.get(id).body.position;
+          assert.ok(isOnRoad(world.road, x, y, frontS), `obstacle ${id} spawned on the road`);
+          checked++;
+        }
+        stepCarRound(world, new Map(), tick, PHYSICS_SUBSTEPS, PHYSICS_STEP_MS);
+      }
+      assert.ok(checked > 20, `${checked} obstacles spawned`);
     });
   });
 
