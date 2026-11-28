@@ -22,6 +22,13 @@ export const Player = schema({
   owner: t.string().default(""),
   /** Which of its connection's local players this is (0 = keyboard + first pad). */
   slot: t.uint8().default(0),
+  /**
+   * The player's own colors (0xRRGGBB, `shared/player-colors.ts`), picked in game selection: their
+   * color square's border, fill and center dot. Kept across games.
+   */
+  borderColor: t.uint32().default(0),
+  mainColor: t.uint32().default(0),
+  accentColor: t.uint32().default(0),
 })
 export type Player = SchemaType<typeof Player>
 

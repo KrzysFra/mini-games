@@ -4,6 +4,7 @@ import { MAX_PLAYERS_PER_ROOM, NAME_MAX_LENGTH } from '@shared/constants'
 import { isValidPlayerName, sanitizePlayerName } from '@shared/player-name'
 import { client } from '@core/network'
 import { loadPlayerName, savePlayerName } from '@core/player-name'
+import { storedColorsBySlot } from '@core/player-colors'
 import { firstFilledSlot, slotOfPad } from '@core/local-players'
 import { hasResumableSession, leaveCurrentRoom, resumeSession, setCurrentRoom } from '@core/session'
 import { SANDBOX_GAME, SANDBOX_ROOM } from '@core/sandbox'
@@ -232,7 +233,7 @@ export class Lobby extends Scene {
     let room: Room
     let key: string
     try {
-      room = await client.joinOrCreate(SANDBOX_ROOM, { game, name: this.playerName, localPlayers: [firstFilledSlot()] })
+      room = await client.joinOrCreate(SANDBOX_ROOM, { game, name: this.playerName, localPlayers: [firstFilledSlot()], colors: storedColorsBySlot() })
       if (this.disposed) {
         room.leave().catch(() => {})
         return
@@ -411,12 +412,12 @@ export class Lobby extends Scene {
 
   private onCreateRoom() {
     const localPlayers = [this.enterSlot()]
-    this.enterRoom(() => client.create(GAME_ROOM, { name: this.playerName, localPlayers }))
+    this.enterRoom(() => client.create(GAME_ROOM, { name: this.playerName, localPlayers, colors: storedColorsBySlot() }))
   }
 
   private onJoinRoom(room: RoomListing) {
     const localPlayers = [this.enterSlot()]
-    this.enterRoom(() => client.joinById(room.roomId, { name: this.playerName, localPlayers }))
+    this.enterRoom(() => client.joinById(room.roomId, { name: this.playerName, localPlayers, colors: storedColorsBySlot() }))
   }
 
   /** Create or join a game room, then leave the lobby and switch to the room's scene. */

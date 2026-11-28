@@ -24,6 +24,8 @@ src/server/            Colyseus server — app.config.ts (Vite serverEntry), roo
 src/client/            Phaser client — main.ts (entry, game switcher), core/ (shared client services)
 src/client/core/network.ts   the single shared Colyseus Client (same-origin endpoint)
 src/client/core/player-name.ts   player name persisted in localStorage (load/save, failure-safe)
+src/client/core/player-colors.ts   each controller slot's colors persisted in localStorage (`storedColorsBySlot` = the `colors` join option)
+src/client/core/color-wheel.ts   the color wheel's pure math (`wheelColor`: stick → color; test/color-wheel.test.ts)
 src/client/core/local-players.ts   this tab's controller slots: pad per slot (reconcilePads, vacateSlot),
                         padOfSlot/slotOfPad, PAD_* button indices; see Local players in Notes
 src/client/core/gamepad-indicator.ts   top-left box on every scene: controller icon + connected pad count + the `PAD.Y` glyph
@@ -51,7 +53,7 @@ src/client/core/session.ts   the game room the player is in (`currentRoom`), out
 src/client/sandbox/    experiments & prototypes (examples/, pill-move/) — not real games
 src/client/game/scenes Lobby.ts (startup scene: connects to the `lobby` room, name input, live room list,
                        create/join), GameSelectionRoom.ts (after entering a room, gamepad-driven: game card, 8 player bars
-                       with ready state and A/B hints on ours — all rendered from the room state; the creator's
+                       (color square, name, ready state right; ours have a second row of labeled A / B / X hints; X → ColorPicker.ts, a color wheel around the square) — all rendered from the room state; the creator's
                        gear (or Start) → SettingsPanel.ts, a full-screen HTML panel with the selected game's settings editor)
 src/client/games/      mini-game scenes: registry.ts (`MINI_GAMES` id → scene key + lazy `import()`),
                        MiniGameParent.ts (base: room handlers, back to selection/lobby, the Start menu),
@@ -89,7 +91,7 @@ src/shared/games/      per-game shared code. cars/ = what every car game shares:
 src/server/rooms/MainLobbyRoom.ts   built-in LobbyRoom + player names (join option `name`, `setName` msg)
 src/server/rooms/GameSelectionRoom.ts   the game room (type `my_room`): selection → playing
 src/server/rooms/SandboxRoom.ts   dev-only `sandbox` room (extends GameSelectionRoom)
-src/shared/            code used by BOTH sides: constants, player-name sanitizing, games.ts (`MINI_GAMES`
+src/shared/            code used by BOTH sides: constants, player-name sanitizing, player-colors.ts (`PlayerColors`, default sets, sanitizing), games.ts (`MINI_GAMES`
                        list: car-roquelike first/default, car-arena-race, then placeholders), game-settings.ts (per-game
                        room settings sanitizers),
                        pure simulation logic
@@ -203,15 +205,27 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   controller setup screen from every pad, slot or not.
 - **Game selection controls** (no buttons): A on a local player's pad toggles their ready (A on
   our slot that isn't in the room yet: it joins); B on Gamepad 1 leaves the room (the connection, all its players), B on Gamepad 2..4 removes that player again (`removeLocalPlayer`; the connection's last one: leaves the room); B lights on our
-  players' bars while held. The room's creator (`state.creator`, its first
+  players' bars while held. X picks that player's three colors (see Player colors). The room's creator (`state.creator`, its first
   joiner; none in the sandbox) picks the game with left / right (D-pad or stick, once per push) on the pad
   of its first (lowest slot) player and opens / closes the settings with its Start (the gear icon, shown to the creator only, is just a hint).
   When the creator leaves for good (on purpose, or its reconnection window ran out), the server
   `disconnect()`s the room; the others land in the Lobby with "The room was closed" (`notice`).
 - Game selection room messages: `setReady` (`{ slot, ready }`, or a boolean for slot 0) , `selectGame`
-  (a `MINI_GAMES` id; the creator only; switching resets everyone's `ready`), `addLocalPlayer` (`{ slot }`:
+  (a `MINI_GAMES` id; the creator only; switching resets everyone's `ready`), `setPlayerColors` (`{ slot, colors }`: all three, each 0..0xFFFFFF, else ignored; doesn't reset ready), `addLocalPlayer` (`{ slot, colors? }`:
   another of the connection's slots joins, not ready; ignored if already in or no free seat) and `removeLocalPlayer` (`{ slot }`: that player leaves, the others are renamed; ignored for the connection's last player). All only apply while `phase`
   is `"selection"`.
+- **Player colors**: every player has three (`Player.borderColor` / `mainColor` / `accentColor`, kept across games; not used
+  by any game yet), shown on its bar as a square: border = stroke, main = fill, accent = center dot. A join brings them per
+  slot (`colors`: an array by slot, from localStorage, `core/player-colors.ts`; `addLocalPlayer` `colors`); missing or
+  invalid = the first `PLAYER_COLOR_SETS` set whose main no one has. X on a local player's pad opens a wheel around its
+  square (`ColorPicker.ts`) and goes through all three colors in turn (border → main → accent), each opening on its current
+  color (marker at its nearest wheel spot, `wheelStickFor`). The left stick's absolute position picks the color
+  (`core/color-wheel.ts`: angle = hue, distance = lightness, white at the 20% deadzone's edge, the pure hue halfway, black
+  at the edge; a gray band straight up), but only once the stick has moved (0.1 from where it was when that color opened);
+  back in the deadzone the selection stays. Previewed on the square; A sets the color and opens the next, after the
+  accent all three are sent (`setPlayerColors`) and saved for the slot; no cancel: meanwhile that pad does nothing else
+  (no B, the creator's stick doesn't change the game). While its wheel is open, the bar's text moves right of it
+  (`PICKING_INDENT`) and its hint row is just "Set <part>".
 - Room settings (the creator's gear / Start; `setGameSettings` is creator only): `state.gameSettings` maps a `MINI_GAMES` id → its settings as JSON
   (missing = the game's defaults). `setGameSettings` (`{ game, settings }`, `settings: null` = defaults;
   `"selection"` only) sanitizes via `shared/game-settings.ts` (ignored if invalid or the game has none) and

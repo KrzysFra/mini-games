@@ -7,6 +7,7 @@ import { GameSelectionRoomState } from "../src/server/rooms/schema/MiniGameRoomS
 import { DEFAULT_DOT_COLOR, MAX_PLAYERS_PER_ROOM } from "../src/shared/constants.js";
 import { localPlayerId, MAX_LOCAL_PLAYERS } from "../src/shared/local-players.js";
 import { MINI_GAMES } from "../src/shared/games.js";
+import { PLAYER_COLOR_SETS } from "../src/shared/player-colors.js";
 
 describe("testing your Colyseus app", () => {
   let colyseus: ColyseusTestServer<typeof appConfig>;
@@ -377,5 +378,58 @@ describe("testing your Colyseus app", () => {
     await client2.leave();
     await room.waitForNextPatch();
     assert.strictEqual(room.state.phase, "selection");
+  });
+
+  const colorsOf = (p: { borderColor: number, mainColor: number, accentColor: number }) =>
+    ({ border: p.borderColor, main: p.mainColor, accent: p.accentColor });
+
+  it("gives players without colors distinct default sets", async () => {
+    const room = await colyseus.createRoom<GameSelectionRoomState>("my_room", {});
+    const client1 = await colyseus.connectTo(room, { name: "Kris", localPlayers: 2 });
+    const client2 = await colyseus.connectTo(room, { name: "Other" });
+    const players = [localPlayerId(client1.sessionId, 0), localPlayerId(client1.sessionId, 1), client2.sessionId]
+      .map(id => colorsOf(room.state.players.get(id)));
+    assert.deepStrictEqual(players, PLAYER_COLOR_SETS.slice(0, 3));
+  });
+
+  it("takes valid colors brought on join and addLocalPlayer (by slot), defaults for invalid ones", async () => {
+    const room = await colyseus.createRoom<GameSelectionRoomState>("my_room", {});
+    const mine = { border: 0x112233, main: 0x445566, accent: 0x778899 };
+    const client1 = await colyseus.connectTo(room, {
+      name: "Kris", localPlayers: [0, 1], colors: [mine, { border: -1, main: 0x100000000, accent: "red" }],
+    });
+    assert.deepStrictEqual(colorsOf(room.state.players.get(client1.sessionId)), mine);
+    assert.deepStrictEqual(colorsOf(room.state.players.get(localPlayerId(client1.sessionId, 1))), PLAYER_COLOR_SETS[0]);
+
+    const other = { border: 1, main: 2, accent: 3 };
+    client1.send("addLocalPlayer", { slot: 2, colors: other });
+    await room.waitForNextMessage();
+    assert.deepStrictEqual(colorsOf(room.state.players.get(localPlayerId(client1.sessionId, 2))), other);
+  });
+
+  it("sets all three colors on setPlayerColors (all valid, game selection only), keeping ready", async () => {
+    const room = await colyseus.createRoom<GameSelectionRoomState>("my_room", {});
+    const client1 = await colyseus.connectTo(room, { name: "Kris", localPlayers: 2 });
+    const player = room.state.players.get(client1.sessionId);
+    client1.send("setReady", { slot: 0, ready: true });
+    await room.waitForNextMessage();
+    const picked = { border: 0x010203, main: 0xabcdef, accent: 0xffffff };
+    client1.send("setPlayerColors", { slot: 0, colors: picked });
+    await room.waitForNextMessage();
+    assert.deepStrictEqual(colorsOf(player), picked);
+    assert.strictEqual(player.ready, true, "ready kept");
+
+    for (const bad of [{ ...picked, main: 1.5 }, { ...picked, accent: 0x1000000 }, { border: 1, main: 2 }, "red"]) {
+      client1.send("setPlayerColors", { slot: 0, colors: bad });
+      await room.waitForNextMessage();
+    }
+    assert.deepStrictEqual(colorsOf(player), picked, "invalid ones ignored, nothing partly applied");
+
+    client1.send("setReady", { slot: 1, ready: true });
+    await room.waitForNextMessage();
+    assert.strictEqual(room.state.phase, "playing");
+    client1.send("setPlayerColors", { slot: 0, colors: { border: 0, main: 0, accent: 0 } });
+    await room.waitForNextMessage();
+    assert.deepStrictEqual(colorsOf(player), picked, "not while playing");
   });
 });

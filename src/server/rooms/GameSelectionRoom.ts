@@ -5,6 +5,7 @@ import { isMiniGameId } from "../../shared/games.js"
 import { PHYSICS_SUBSTEPS } from "../../shared/games/cars/constants.js"
 import { localPlayerId, localPlayerName, sanitizeLocalSlots, sanitizeSlot } from "../../shared/local-players.js"
 import { isValidPlayerName, sanitizePlayerName } from "../../shared/player-name.js"
+import { defaultPlayerColors, sanitizePlayerColors } from "../../shared/player-colors.js"
 import { serverMiniGame } from "../games/registry.js"
 import type { ServerMiniGame } from "../games/types.js"
 import { GameInput, GameSelectionRoomState, Player } from "./schema/MiniGameRoomState.js"
@@ -126,7 +127,9 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
       if (this.state.players.has(id) || this.state.players.size >= MAX_PLAYERS_PER_ROOM) { return }
       const name = this.connectionName(client.sessionId)
       if (!name) { return }
-      this.state.players.set(id, new Player({ name, owner: client.sessionId, slot }))
+      const player = new Player({ name, owner: client.sessionId, slot })
+      this.assignColors(player, (message as { colors?: unknown }).colors)
+      this.state.players.set(id, player)
       this.nameConnectionPlayers(client.sessionId)
       console.log(client.sessionId, "added local player", slot + 1)
       this.updateCapacity()
@@ -150,6 +153,20 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
       this.updateCapacity()
       // The only player who wasn't ready may just have left
       this.startIfAllReady()
+    },
+
+    /**
+     * A local player picked their colors (`{ slot, colors }`, all three `PlayerColors`; ignored
+     * unless every one is valid). Game selection only; doesn't reset anyone's ready.
+     */
+    setPlayerColors: (client: Client, message: unknown) => {
+      if (this.state.phase !== "selection") { return }
+      const colors = sanitizePlayerColors((message as { colors?: unknown } | null)?.colors)
+      const player = this.state.players.get(localPlayerId(client.sessionId, messageSlot(message)))
+      if (!player || !colors) { return }
+      player.borderColor = colors.border
+      player.mainColor = colors.main
+      player.accentColor = colors.accent
     },
 
     /**
@@ -207,9 +224,12 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
     }
 
     if (this.hasCreator && !this.state.creator) { this.state.creator = client.sessionId }
+    const colors: unknown[] = Array.isArray(options?.colors) ? options.colors : []
     for (const slot of slots) {
       const id = localPlayerId(client.sessionId, slot)
-      this.state.players.set(id, new Player({ name: localPlayerName(name, slot, count), owner: client.sessionId, slot }))
+      const player = new Player({ name: localPlayerName(name, slot, count), owner: client.sessionId, slot })
+      this.assignColors(player, colors[slot])
+      this.state.players.set(id, player)
       this.activeGame?.addPlayer(id)
     }
     this.connectionNames.set(client.sessionId, name)
@@ -227,6 +247,18 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
     const players = [...this.state.players.values()].filter(p => p.owner === sessionId)
     if (players.length === 0) { return undefined }
     return players.length === 1 ? players[0].name : players[0].name.replace(/ \d$/, "")
+  }
+
+  /**
+   * A new player's colors: the ones it brought (`PlayerColors`, remembered by its client), when
+   * valid, else a default set whose main color no one in the room has yet.
+   */
+  protected assignColors(player: Player, raw: unknown) {
+    const colors = sanitizePlayerColors(raw)
+      ?? defaultPlayerColors([...this.state.players.values()].map(p => p.mainColor))
+    player.borderColor = colors.border
+    player.mainColor = colors.main
+    player.accentColor = colors.accent
   }
 
   /** Name every player of a connection by its slot and how many it has (`localPlayerName`). */
