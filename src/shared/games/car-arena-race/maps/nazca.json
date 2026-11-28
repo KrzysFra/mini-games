@@ -1,0 +1,1477 @@
+{
+  "name": "nazca",
+  "spawn": {
+    "x": -80,
+    "y": 40
+  },
+  "pieces": [
+    {
+      "kind": "road",
+      "x": -660,
+      "y": -528,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 96
+        },
+        {
+          "kind": "straight",
+          "length": 96
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -660,
+      "y": -336,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "corner",
+          "radius": 36,
+          "turn": -1.5707963267948966,
+          "length": 56.548667764616276
+        },
+        {
+          "kind": "corner",
+          "radius": 36,
+          "turn": -1.5707963267948966,
+          "length": 56.548667764616276
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -588,
+      "y": -336,
+      "heading": -1.5707963267948966,
+      "parts": [
+        {
+          "kind": "corner",
+          "radius": 36,
+          "turn": -1.5707963267948966,
+          "length": 56.548667764616276
+        },
+        {
+          "kind": "corner",
+          "radius": 36,
+          "turn": -1.5707963267948966,
+          "length": 56.548667764616276
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -660,
+      "y": -264,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 168
+        },
+        {
+          "kind": "straight",
+          "length": 168
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -660,
+      "y": -160,
+      "heading": -2.6387494426619322,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 91.30169768410661
+        },
+        {
+          "kind": "straight",
+          "length": 91.30169768410661
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -820,
+      "y": -248,
+      "heading": 3.0090411212931194,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 60.53098380168622
+        },
+        {
+          "kind": "straight",
+          "length": 60.53098380168622
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -940,
+      "y": -232,
+      "heading": 0.8621700546672264,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 36.87817782917155
+        },
+        {
+          "kind": "straight",
+          "length": 36.87817782917155
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -892,
+      "y": -176,
+      "heading": 2.7233683240105644,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 39.395431207184416
+        },
+        {
+          "kind": "straight",
+          "length": 39.395431207184416
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -964,
+      "y": -144,
+      "heading": 0.5585993153435623,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 37.73592452822641
+        },
+        {
+          "kind": "straight",
+          "length": 37.73592452822641
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -900,
+      "y": -104,
+      "heading": 2.356194490192345,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 33.941125496954285
+        },
+        {
+          "kind": "straight",
+          "length": 33.941125496954285
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -948,
+      "y": -56,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 52
+        },
+        {
+          "kind": "straight",
+          "length": 52
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -844,
+      "y": -56,
+      "heading": -0.08673833867598511,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 92.34717104492158
+        },
+        {
+          "kind": "straight",
+          "length": 92.34717104492158
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -660,
+      "y": -160,
+      "heading": -0.5028432109278609,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 91.30169768410661
+        },
+        {
+          "kind": "straight",
+          "length": 91.30169768410661
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -500,
+      "y": -248,
+      "heading": 0.13255153229667402,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 60.53098380168622
+        },
+        {
+          "kind": "straight",
+          "length": 60.53098380168622
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -380,
+      "y": -232,
+      "heading": 2.279422598922567,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 36.87817782917155
+        },
+        {
+          "kind": "straight",
+          "length": 36.87817782917155
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -428,
+      "y": -176,
+      "heading": 0.41822432957922906,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 39.395431207184416
+        },
+        {
+          "kind": "straight",
+          "length": 39.395431207184416
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -356,
+      "y": -144,
+      "heading": 2.5829933382462302,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 37.73592452822641
+        },
+        {
+          "kind": "straight",
+          "length": 37.73592452822641
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -420,
+      "y": -104,
+      "heading": 0.7853981633974483,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 33.941125496954285
+        },
+        {
+          "kind": "straight",
+          "length": 33.941125496954285
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -372,
+      "y": -56,
+      "heading": 3.141592653589793,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 52
+        },
+        {
+          "kind": "straight",
+          "length": 52
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -476,
+      "y": -56,
+      "heading": -3.0548543149138085,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 92.34717104492158
+        },
+        {
+          "kind": "straight",
+          "length": 92.34717104492158
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -660,
+      "y": 72,
+      "heading": 2.1112158270654806,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 93.2952303175248
+        },
+        {
+          "kind": "straight",
+          "length": 93.2952303175248
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -756,
+      "y": 232,
+      "heading": -0.5880026035475674,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 28.844410203711917
+        },
+        {
+          "kind": "straight",
+          "length": 28.844410203711917
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -708,
+      "y": 200,
+      "heading": 0.9272952180016123,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 40
+        },
+        {
+          "kind": "straight",
+          "length": 40
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -660,
+      "y": 264,
+      "heading": -0.9272952180016123,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 40
+        },
+        {
+          "kind": "straight",
+          "length": 40
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -612,
+      "y": 200,
+      "heading": 0.5880026035475674,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 28.844410203711917
+        },
+        {
+          "kind": "straight",
+          "length": 28.844410203711917
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -564,
+      "y": 232,
+      "heading": -2.1112158270654806,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 93.2952303175248
+        },
+        {
+          "kind": "straight",
+          "length": 93.2952303175248
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 400,
+      "y": -200,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 120
+        },
+        {
+          "kind": "straight",
+          "length": 120
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 640,
+      "y": -200,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 100
+        },
+        {
+          "kind": "straight",
+          "length": 100
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 640,
+      "y": 0,
+      "heading": 3.141592653589793,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 120
+        },
+        {
+          "kind": "straight",
+          "length": 120
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 400,
+      "y": 0,
+      "heading": -1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 100
+        },
+        {
+          "kind": "straight",
+          "length": 100
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 400,
+      "y": -160,
+      "heading": -2.214297435588181,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 100
+        },
+        {
+          "kind": "straight",
+          "length": 100
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 280,
+      "y": -320,
+      "heading": -2.0344439357957027,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 44.721359549995796
+        },
+        {
+          "kind": "straight",
+          "length": 44.721359549995796
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 240,
+      "y": -400,
+      "heading": 1.0636978224025597,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 41.182520563948
+        },
+        {
+          "kind": "straight",
+          "length": 41.182520563948
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 280,
+      "y": -328,
+      "heading": -1.3909428270024184,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 44.72135954999579
+        },
+        {
+          "kind": "straight",
+          "length": 44.72135954999579
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 296,
+      "y": -416,
+      "heading": 1.3045442776439713,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 45.60701700396552
+        },
+        {
+          "kind": "straight",
+          "length": 45.60701700396552
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 320,
+      "y": -328,
+      "heading": -1.1071487177940904,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 44.721359549995796
+        },
+        {
+          "kind": "straight",
+          "length": 44.721359549995796
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 360,
+      "y": -408,
+      "heading": 1.703347859091571,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 60.53098380168622
+        },
+        {
+          "kind": "straight",
+          "length": 60.53098380168622
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 640,
+      "y": -160,
+      "heading": -0.8902751021276823,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 108.07404868885038
+        },
+        {
+          "kind": "straight",
+          "length": 108.07404868885038
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 776,
+      "y": -328,
+      "heading": -1.2220253232109897,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 46.8187996428785
+        },
+        {
+          "kind": "straight",
+          "length": 46.8187996428785
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 808,
+      "y": -416,
+      "heading": 1.4056476493802699,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 48.66210024238575
+        },
+        {
+          "kind": "straight",
+          "length": 48.66210024238575
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 824,
+      "y": -320,
+      "heading": -0.9272952180016123,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 40
+        },
+        {
+          "kind": "straight",
+          "length": 40
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 872,
+      "y": -384,
+      "heading": 1.7234456551901618,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 52.611785751863614
+        },
+        {
+          "kind": "straight",
+          "length": 52.611785751863614
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 856,
+      "y": -280,
+      "heading": 2.457883341955422,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 139.312598138144
+        },
+        {
+          "kind": "straight",
+          "length": 139.312598138144
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 440,
+      "y": 0,
+      "heading": 1.923786714621807,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 80.99382692526635
+        },
+        {
+          "kind": "straight",
+          "length": 80.99382692526635
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 384,
+      "y": 152,
+      "heading": 2.896613990462929,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 32.984845004941285
+        },
+        {
+          "kind": "straight",
+          "length": 32.984845004941285
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 560,
+      "y": 0,
+      "heading": 1.6756732655251305,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 76.4198926981712
+        },
+        {
+          "kind": "straight",
+          "length": 76.4198926981712
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 544,
+      "y": 152,
+      "heading": 2.7367008673047097,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 30.463092423455635
+        },
+        {
+          "kind": "straight",
+          "length": 30.463092423455635
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 640,
+      "y": -24,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 44
+        },
+        {
+          "kind": "straight",
+          "length": 44
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 728,
+      "y": -24,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "corner",
+          "radius": 128,
+          "turn": 1.5707963267948966,
+          "length": 201.06192982974676
+        },
+        {
+          "kind": "corner",
+          "radius": 128,
+          "turn": 1.5707963267948966,
+          "length": 201.06192982974676
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 728,
+      "y": 232,
+      "heading": 3.141592653589793,
+      "parts": [
+        {
+          "kind": "corner",
+          "radius": 104,
+          "turn": 1.5707963267948966,
+          "length": 163.36281798666926
+        },
+        {
+          "kind": "corner",
+          "radius": 104,
+          "turn": 1.5707963267948966,
+          "length": 163.36281798666926
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 728,
+      "y": 23.99999999999997,
+      "heading": -2.4492935982947064e-16,
+      "parts": [
+        {
+          "kind": "corner",
+          "radius": 80,
+          "turn": 1.5707963267948966,
+          "length": 125.66370614359172
+        },
+        {
+          "kind": "corner",
+          "radius": 80,
+          "turn": 1.5707963267948966,
+          "length": 125.66370614359172
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 728,
+      "y": 184,
+      "heading": 3.1415926535897927,
+      "parts": [
+        {
+          "kind": "corner",
+          "radius": 60,
+          "turn": 1.5707963267948966,
+          "length": 94.24777960769379
+        },
+        {
+          "kind": "corner",
+          "radius": 60,
+          "turn": 1.5707963267948966,
+          "length": 94.24777960769379
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 728,
+      "y": 64,
+      "heading": -4.898587196589413e-16,
+      "parts": [
+        {
+          "kind": "corner",
+          "radius": 44,
+          "turn": 1.5707963267948966,
+          "length": 69.11503837897544
+        },
+        {
+          "kind": "corner",
+          "radius": 44,
+          "turn": 1.5707963267948966,
+          "length": 69.11503837897544
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 728,
+      "y": 152,
+      "heading": 3.1415926535897927,
+      "parts": [
+        {
+          "kind": "corner",
+          "radius": 32,
+          "turn": 1.5707963267948966,
+          "length": 50.26548245743669
+        },
+        {
+          "kind": "corner",
+          "radius": 32,
+          "turn": 1.5707963267948966,
+          "length": 50.26548245743669
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -120,
+      "y": -436,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "corner",
+          "radius": 56,
+          "turn": 1.5707963267948966,
+          "length": 87.96459430051421
+        },
+        {
+          "kind": "corner",
+          "radius": 56,
+          "turn": 1.5707963267948966,
+          "length": 87.96459430051421
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -120,
+      "y": -324,
+      "heading": 3.141592653589793,
+      "parts": [
+        {
+          "kind": "corner",
+          "radius": 56,
+          "turn": 1.5707963267948966,
+          "length": 87.96459430051421
+        },
+        {
+          "kind": "corner",
+          "radius": 56,
+          "turn": 1.5707963267948966,
+          "length": 87.96459430051421
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -120,
+      "y": -308,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "corner",
+          "radius": 28,
+          "turn": 1.5707963267948966,
+          "length": 43.982297150257104
+        },
+        {
+          "kind": "corner",
+          "radius": 28,
+          "turn": 1.5707963267948966,
+          "length": 43.982297150257104
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -120,
+      "y": -252,
+      "heading": 3.141592653589793,
+      "parts": [
+        {
+          "kind": "corner",
+          "radius": 28,
+          "turn": 1.5707963267948966,
+          "length": 43.982297150257104
+        },
+        {
+          "kind": "corner",
+          "radius": 28,
+          "turn": 1.5707963267948966,
+          "length": 43.982297150257104
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -168,
+      "y": -422,
+      "heading": -2.3438494383481205,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 57.28001396647874
+        },
+        {
+          "kind": "straight",
+          "length": 57.28001396647874
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -248,
+      "y": -504,
+      "heading": 2.498091544796509,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 30
+        },
+        {
+          "kind": "straight",
+          "length": 30
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -168,
+      "y": -394,
+      "heading": -2.547842986879022,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 48.25971404805461
+        },
+        {
+          "kind": "straight",
+          "length": 48.25971404805461
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -248,
+      "y": -448,
+      "heading": 2.2455372690184494,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 38.41874542459709
+        },
+        {
+          "kind": "straight",
+          "length": 38.41874542459709
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -168,
+      "y": -366,
+      "heading": -2.827360754505455,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 42.05948168962618
+        },
+        {
+          "kind": "straight",
+          "length": 42.05948168962618
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -248,
+      "y": -392,
+      "heading": 2.0899424410414196,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 48.373546489791295
+        },
+        {
+          "kind": "straight",
+          "length": 48.373546489791295
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -168,
+      "y": -338,
+      "heading": 3.1165978599708732,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 40.01249804748512
+        },
+        {
+          "kind": "straight",
+          "length": 40.01249804748512
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -248,
+      "y": -336,
+      "heading": 1.9890206563741255,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 59.09314681077663
+        },
+        {
+          "kind": "straight",
+          "length": 59.09314681077663
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -72,
+      "y": -422,
+      "heading": -0.7977432152416729,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 57.28001396647874
+        },
+        {
+          "kind": "straight",
+          "length": 57.28001396647874
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 8,
+      "y": -504,
+      "heading": 0.6435011087932843,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 30
+        },
+        {
+          "kind": "straight",
+          "length": 30
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -72,
+      "y": -394,
+      "heading": -0.5937496667107711,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 48.25971404805461
+        },
+        {
+          "kind": "straight",
+          "length": 48.25971404805461
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 8,
+      "y": -448,
+      "heading": 0.8960553845713438,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 38.41874542459709
+        },
+        {
+          "kind": "straight",
+          "length": 38.41874542459709
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -72,
+      "y": -366,
+      "heading": -0.3142318990843383,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 42.05948168962618
+        },
+        {
+          "kind": "straight",
+          "length": 42.05948168962618
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 8,
+      "y": -392,
+      "heading": 1.0516502125483738,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 48.373546489791295
+        },
+        {
+          "kind": "straight",
+          "length": 48.373546489791295
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -72,
+      "y": -338,
+      "heading": 0.02499479361892016,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 40.01249804748512
+        },
+        {
+          "kind": "straight",
+          "length": 40.01249804748512
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 8,
+      "y": -336,
+      "heading": 1.1525719972156676,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 59.09314681077663
+        },
+        {
+          "kind": "straight",
+          "length": 59.09314681077663
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -1048,
+      "y": 512,
+      "heading": -0.29983941335700515,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 1096.9412017059074
+        },
+        {
+          "kind": "straight",
+          "length": 1096.9412017059074
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": -1048,
+      "y": -40,
+      "heading": 0.6387316696002553,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 503.20572333788095
+        },
+        {
+          "kind": "straight",
+          "length": 503.20572333788095
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 2
+    },
+    {
+      "kind": "road",
+      "x": 280,
+      "y": 560,
+      "heading": -2.0707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 4
+        },
+        {
+          "kind": "straight",
+          "length": 420
+        }
+      ],
+      "lanes": 2,
+      "endLanes": 10
+    },
+    {
+      "kind": "road",
+      "x": -1048,
+      "y": 380,
+      "heading": -0.06669482621973162,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 1050.3351845958507
+        },
+        {
+          "kind": "straight",
+          "length": 1050.3351845958507
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    }
+  ],
+  "buildings": [
+    {
+      "x": -160,
+      "y": 256,
+      "width": 20,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -120,
+      "y": 252,
+      "width": 32,
+      "height": 20,
+      "angle": -0.06981317007977318
+    }
+  ]
+}

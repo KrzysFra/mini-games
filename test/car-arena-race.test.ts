@@ -197,6 +197,15 @@ describe("car-arena-race", () => {
       assert.ok(path && path.length > 2);
       assert.ok(path.every(p => !(Math.abs(p.x) <= 50 && Math.abs(p.y) <= 200)), "never through the building");
     });
+
+    it("plan a path to a target right by a building, through the open cell nearest to it", () => {
+      const map = { ...arenaMap(undefined), buildings: [{ x: 0, y: 0, width: 100, height: 100, angle: 0 }] };
+      const target = { x: 55, y: 0 }; // inside the building's clearance
+      const path = new NavGrid(map).path({ x: -300, y: 0 }, target);
+      assert.ok(path && path.length > 2);
+      assert.deepStrictEqual(path[path.length - 1], target);
+      assert.ok(Math.hypot(path[path.length - 2].x - target.x, path[path.length - 2].y - target.y) <= 2 * 30 * Math.SQRT2);
+    });
   });
 
   describe("room", () => {

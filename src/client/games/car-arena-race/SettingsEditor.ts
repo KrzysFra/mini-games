@@ -26,7 +26,8 @@ export function createArenaSettingsEditor(send: (settings: object | null) => voi
   element.appendChild(help)
 
   const list = document.createElement('div')
-  Object.assign(list.style, { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '12px' })
+  // Many maps: they wrap into rows (MenuNav moves through them as a grid)
+  Object.assign(list.style, { display: 'flex', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: '12px', maxWidth: '1600px' })
   element.appendChild(list)
 
   const buttons = ARENA_MAP_NAMES.map(name => {

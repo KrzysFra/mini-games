@@ -402,7 +402,8 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   every seat no player takes gets a server-side CPU car (`CpuDriver.ts`; car id `cpu:<n>`, named "CPU <n>", not a
   player; topped up at game start and each new round; a player joining a full game takes a CPU's seat). A CPU heads
   for the orange circle while in danger, else the green one (`cpuTarget`), along an A* path on a 30 px grid over the
-  screen (`NavGrid`: buildings + clearance are walls, dirt costs 2× road), replanned every 10 ticks, steering at a
+  screen (`NavGrid`: buildings + clearance are walls, dirt costs 2× road; a circle centered in a wall cell is reached
+through the nearest open cell, `openCellNear`), replanned every 10 ticks, steering at a
   point 90 ahead on it; its input goes into `Car.inX`/`inY` like a player's, so clients predict it the same way; stuck
   (slow for 1.5 s) it drives off in a random direction briefly. The sim and the client read the map at game start (`arenaMapFor`). Server-authoritative like
   car-roquelike (`CarArenaRaceSim`, `state.cars`, client predicts with `predict.sim`). Cars start at rest on a

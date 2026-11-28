@@ -1,0 +1,253 @@
+{
+  "name": "salt-flats",
+  "spawn": {
+    "x": 0,
+    "y": 0
+  },
+  "pieces": [
+    {
+      "kind": "road",
+      "x": -1040,
+      "y": 0,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 1040
+        },
+        {
+          "kind": "straight",
+          "length": 1040
+        }
+      ],
+      "lanes": 10,
+      "endLanes": 10
+    },
+    {
+      "kind": "road",
+      "x": -480,
+      "y": -400,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 480
+        },
+        {
+          "kind": "straight",
+          "length": 480
+        }
+      ],
+      "lanes": 6,
+      "endLanes": 6
+    },
+    {
+      "kind": "road",
+      "x": 480,
+      "y": -400,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "corner",
+          "radius": 400,
+          "turn": 1.5707963267948966,
+          "length": 628.3185307179587
+        },
+        {
+          "kind": "corner",
+          "radius": 400,
+          "turn": 1.5707963267948966,
+          "length": 628.3185307179587
+        }
+      ],
+      "lanes": 6,
+      "endLanes": 6
+    },
+    {
+      "kind": "road",
+      "x": 480,
+      "y": 400.00000000000006,
+      "heading": 3.141592653589793,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 480
+        },
+        {
+          "kind": "straight",
+          "length": 480
+        }
+      ],
+      "lanes": 6,
+      "endLanes": 6
+    },
+    {
+      "kind": "road",
+      "x": -480,
+      "y": 400.00000000000017,
+      "heading": 3.141592653589793,
+      "parts": [
+        {
+          "kind": "corner",
+          "radius": 400,
+          "turn": 1.5707963267948966,
+          "length": 628.3185307179587
+        },
+        {
+          "kind": "corner",
+          "radius": 400,
+          "turn": 1.5707963267948966,
+          "length": 628.3185307179587
+        }
+      ],
+      "lanes": 6,
+      "endLanes": 6
+    },
+    {
+      "kind": "road",
+      "x": -1000,
+      "y": 520,
+      "heading": -0.4795192919925962,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 1127.1202242884297
+        },
+        {
+          "kind": "straight",
+          "length": 1127.1202242884297
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    }
+  ],
+  "buildings": [
+    {
+      "x": -880,
+      "y": -112,
+      "width": 20,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -880,
+      "y": 112,
+      "width": 20,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -660,
+      "y": -112,
+      "width": 20,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -660,
+      "y": 112,
+      "width": 20,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -440,
+      "y": -112,
+      "width": 20,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -440,
+      "y": 112,
+      "width": 20,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -220,
+      "y": -112,
+      "width": 20,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -220,
+      "y": 112,
+      "width": 20,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 220,
+      "y": -112,
+      "width": 20,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 220,
+      "y": 112,
+      "width": 20,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 440,
+      "y": -112,
+      "width": 20,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 440,
+      "y": 112,
+      "width": 20,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 660,
+      "y": -112,
+      "width": 20,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 660,
+      "y": 112,
+      "width": 20,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 880,
+      "y": -112,
+      "width": 20,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 880,
+      "y": 112,
+      "width": 20,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -160,
+      "y": 240,
+      "width": 56,
+      "height": 32,
+      "angle": 0
+    },
+    {
+      "x": -80,
+      "y": 248,
+      "width": 40,
+      "height": 20,
+      "angle": 0.17453292519943295
+    }
+  ]
+}

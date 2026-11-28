@@ -30,6 +30,8 @@ const BUILDING_CLEARANCE = CAR_LENGTH * 0.5 + 8;
 /** Cost of a cell on dirt, relative to road. */
 const DIRT_COST = 2;
 const REPLAN_TICKS = 10;
+/** A goal in a wall: open cells this many cells around it are tried instead (a circle's radius, about). */
+const GOAL_SEARCH = 2;
 /** Steer at the point this far along the path. */
 const LOOKAHEAD = 90;
 /** Below this speed (units per physics step) for `STUCK_TICKS`, it's stuck. */
@@ -73,11 +75,13 @@ export class NavGrid {
 
   /**
    * The cheapest path (A*, 8 neighbours, no cutting past wall corners) from `from` to `to`, as cell
-   * centers ending at `to` itself. Undefined if there is none. Starting in a wall is allowed.
+   * centers ending at `to` itself. Undefined if there is none. Starting in a wall is allowed; a `to` in a wall
+   * (a circle by a building) is reached through the nearest open cell within `GOAL_SEARCH` cells of it.
    */
   path(from: Point, to: Point): Point[] | undefined {
     const start = this.cellAt(from.x, from.y);
-    const goal = this.cellAt(to.x, to.y);
+    const goal = this.openCellNear(to);
+    if (goal === undefined) return undefined;
     const goalCenter = this.center(goal);
     const n = this.cols * this.rows;
     const g = new Float32Array(n).fill(Infinity);
@@ -123,6 +127,29 @@ export class NavGrid {
     const points = cells.map(cell => this.center(cell));
     points[points.length - 1] = { x: to.x, y: to.y };
     return points;
+  }
+
+  /** The cell `to` is in, or if that's a wall the open cell nearest to `to` within `GOAL_SEARCH` cells (none: undefined). */
+  openCellNear(to: Point): number | undefined {
+    const cell = this.cellAt(to.x, to.y);
+    if (this.cost[cell] !== Infinity) return cell;
+    const col = cell % this.cols;
+    const row = Math.floor(cell / this.cols);
+    let best: number | undefined;
+    let bestDistance = Infinity;
+    for (let r = Math.max(0, row - GOAL_SEARCH); r <= Math.min(this.rows - 1, row + GOAL_SEARCH); r++) {
+      for (let c = Math.max(0, col - GOAL_SEARCH); c <= Math.min(this.cols - 1, col + GOAL_SEARCH); c++) {
+        const next = r * this.cols + c;
+        if (this.cost[next] === Infinity) continue;
+        const center = this.center(next);
+        const distance = Math.hypot(center.x - to.x, center.y - to.y);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = next;
+        }
+      }
+    }
+    return best;
   }
 }
 

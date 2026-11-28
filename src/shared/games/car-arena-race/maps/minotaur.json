@@ -1,0 +1,1962 @@
+{
+  "name": "minotaur",
+  "spawn": {
+    "x": 0,
+    "y": 0
+  },
+  "pieces": [
+    {
+      "kind": "road",
+      "x": -924,
+      "y": -480,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 384
+        },
+        {
+          "kind": "straight",
+          "length": 384
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -84,
+      "y": -480,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 276,
+      "y": -480,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 264
+        },
+        {
+          "kind": "straight",
+          "length": 264
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -924,
+      "y": -360,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -564,
+      "y": -360,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -204,
+      "y": -360,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 756,
+      "y": -360,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -924,
+      "y": -240,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -684,
+      "y": -240,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -324,
+      "y": -240,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 36,
+      "y": -240,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 264
+        },
+        {
+          "kind": "straight",
+          "length": 264
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 756,
+      "y": -240,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -804,
+      "y": -120,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 204
+        },
+        {
+          "kind": "straight",
+          "length": 204
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -204,
+      "y": -120,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 204
+        },
+        {
+          "kind": "straight",
+          "length": 204
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 276,
+      "y": -120,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 516,
+      "y": -120,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 756,
+      "y": -120,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -924,
+      "y": 0,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 204
+        },
+        {
+          "kind": "straight",
+          "length": 204
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -324,
+      "y": 0,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 324
+        },
+        {
+          "kind": "straight",
+          "length": 324
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 396,
+      "y": 0,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 756,
+      "y": 0,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -924,
+      "y": 120,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -444,
+      "y": 120,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -204,
+      "y": 120,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 204
+        },
+        {
+          "kind": "straight",
+          "length": 204
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 276,
+      "y": 120,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 636,
+      "y": 120,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -924,
+      "y": 240,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -564,
+      "y": 240,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -324,
+      "y": 240,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 324
+        },
+        {
+          "kind": "straight",
+          "length": 324
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 396,
+      "y": 240,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 264
+        },
+        {
+          "kind": "straight",
+          "length": 264
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -924,
+      "y": 360,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -84,
+      "y": 360,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 756,
+      "y": 360,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -924,
+      "y": 480,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 204
+        },
+        {
+          "kind": "straight",
+          "length": 204
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -444,
+      "y": 480,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 264
+        },
+        {
+          "kind": "straight",
+          "length": 264
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 156,
+      "y": 480,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 396,
+      "y": 480,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 204
+        },
+        {
+          "kind": "straight",
+          "length": 204
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -900,
+      "y": -504,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -900,
+      "y": -264,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -900,
+      "y": -24,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -900,
+      "y": 336,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -780,
+      "y": -504,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -660,
+      "y": -504,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -660,
+      "y": -144,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -660,
+      "y": 96,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -540,
+      "y": -384,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -540,
+      "y": -24,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -540,
+      "y": 216,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -420,
+      "y": -384,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 204
+        },
+        {
+          "kind": "straight",
+          "length": 204
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -420,
+      "y": 96,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 204
+        },
+        {
+          "kind": "straight",
+          "length": 204
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -300,
+      "y": -504,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 204
+        },
+        {
+          "kind": "straight",
+          "length": 204
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -300,
+      "y": 96,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -180,
+      "y": -504,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -180,
+      "y": -144,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -180,
+      "y": 336,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -60,
+      "y": -504,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -60,
+      "y": -264,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 204
+        },
+        {
+          "kind": "straight",
+          "length": 204
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": -60,
+      "y": 336,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 60,
+      "y": -504,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 60,
+      "y": -144,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 204
+        },
+        {
+          "kind": "straight",
+          "length": 204
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 180,
+      "y": -504,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 180,
+      "y": -144,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 180,
+      "y": 336,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 300,
+      "y": -504,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 300,
+      "y": -264,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 300,
+      "y": 216,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 420,
+      "y": -504,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 420,
+      "y": 96,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 204
+        },
+        {
+          "kind": "straight",
+          "length": 204
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 540,
+      "y": -504,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 540,
+      "y": -24,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 264
+        },
+        {
+          "kind": "straight",
+          "length": 264
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 660,
+      "y": -504,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 660,
+      "y": -264,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 660,
+      "y": 216,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 780,
+      "y": -504,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 780,
+      "y": -264,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 780,
+      "y": 96,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 780,
+      "y": 336,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 900,
+      "y": -504,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 144
+        },
+        {
+          "kind": "straight",
+          "length": 144
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 900,
+      "y": -144,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 204
+        },
+        {
+          "kind": "straight",
+          "length": 204
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    },
+    {
+      "kind": "road",
+      "x": 900,
+      "y": 336,
+      "heading": 1.5707963267948966,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 84
+        },
+        {
+          "kind": "straight",
+          "length": 84
+        }
+      ],
+      "lanes": 4,
+      "endLanes": 4
+    }
+  ],
+  "buildings": [
+    {
+      "x": -840,
+      "y": -120,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -720,
+      "y": -300,
+      "width": 252,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -720,
+      "y": 240,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -600,
+      "y": -360,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -600,
+      "y": 240,
+      "width": 372,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -480,
+      "y": -240,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -480,
+      "y": 60,
+      "width": 252,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -480,
+      "y": 420,
+      "width": 252,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -360,
+      "y": -180,
+      "width": 492,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -360,
+      "y": 300,
+      "width": 252,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -240,
+      "y": -360,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -240,
+      "y": -120,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -240,
+      "y": 120,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -240,
+      "y": 360,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -120,
+      "y": -480,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -120,
+      "y": -240,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -120,
+      "y": 360,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 0,
+      "y": -300,
+      "width": 252,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 120,
+      "y": -360,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 120,
+      "y": 480,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 240,
+      "y": -420,
+      "width": 252,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 240,
+      "y": -120,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 240,
+      "y": 120,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 240,
+      "y": 360,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 360,
+      "y": -360,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 360,
+      "y": 0,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 360,
+      "y": 360,
+      "width": 372,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 480,
+      "y": -360,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 480,
+      "y": -120,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 480,
+      "y": 120,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 480,
+      "y": 360,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 600,
+      "y": -300,
+      "width": 252,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 600,
+      "y": 120,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 600,
+      "y": 360,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 720,
+      "y": -180,
+      "width": 492,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 720,
+      "y": 360,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 840,
+      "y": -480,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 840,
+      "y": 480,
+      "width": 132,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -480,
+      "y": -420,
+      "width": 252,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -900,
+      "y": -300,
+      "width": 132,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -120,
+      "y": -300,
+      "width": 252,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 240,
+      "y": -300,
+      "width": 252,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 660,
+      "y": -300,
+      "width": 372,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -660,
+      "y": -180,
+      "width": 372,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -180,
+      "y": -180,
+      "width": 132,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 120,
+      "y": -180,
+      "width": 252,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 480,
+      "y": -180,
+      "width": 252,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 900,
+      "y": -180,
+      "width": 132,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -840,
+      "y": -60,
+      "width": 252,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -540,
+      "y": -60,
+      "width": 132,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -300,
+      "y": -60,
+      "width": 132,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 420,
+      "y": -60,
+      "width": 372,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -720,
+      "y": 60,
+      "width": 252,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -360,
+      "y": 60,
+      "width": 252,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 360,
+      "y": 60,
+      "width": 252,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 720,
+      "y": 60,
+      "width": 252,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -780,
+      "y": 180,
+      "width": 132,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -540,
+      "y": 180,
+      "width": 132,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -120,
+      "y": 180,
+      "width": 252,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 240,
+      "y": 180,
+      "width": 252,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 660,
+      "y": 180,
+      "width": 132,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -840,
+      "y": 300,
+      "width": 252,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 0,
+      "y": 300,
+      "width": 492,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 840,
+      "y": 300,
+      "width": 252,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -720,
+      "y": 420,
+      "width": 252,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -300,
+      "y": 420,
+      "width": 132,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 60,
+      "y": 420,
+      "width": 132,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 660,
+      "y": 420,
+      "width": 132,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 0,
+      "y": -540,
+      "width": 1920,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": 0,
+      "y": 540,
+      "width": 1920,
+      "height": 20,
+      "angle": 0
+    },
+    {
+      "x": -960,
+      "y": 0,
+      "width": 1080,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": 960,
+      "y": 0,
+      "width": 1080,
+      "height": 20,
+      "angle": 1.5707963267948966
+    },
+    {
+      "x": -160,
+      "y": -128,
+      "width": 24,
+      "height": 24,
+      "angle": 0
+    }
+  ]
+}
