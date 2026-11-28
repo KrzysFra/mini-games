@@ -334,6 +334,33 @@ describe("testing your Colyseus app", () => {
     }
   });
 
+  it("returns to game selection when the creator asks for it, ignoring anyone else", async () => {
+    const room = await colyseus.createRoom<GameSelectionRoomState>("my_room", {});
+    const creator = await colyseus.connectTo(room, { name: "Creator" });
+    const client2 = await colyseus.connectTo(room, { name: "Tester2" });
+
+    creator.send("returnToSelection");
+    await room.waitForNextMessage();
+    assert.strictEqual(room.state.phase, "selection", "nothing to end yet");
+
+    creator.send("setReady", true);
+    await room.waitForNextMessage();
+    client2.send("setReady", true);
+    await room.waitForNextMessage();
+    assert.strictEqual(room.state.phase, "playing");
+
+    client2.send("returnToSelection");
+    await room.waitForNextMessage();
+    assert.strictEqual(room.state.phase, "playing", "only the creator can end the game");
+
+    creator.send("returnToSelection");
+    await room.waitForNextMessage();
+    assert.strictEqual(room.state.phase, "selection");
+    for (const player of room.state.players.values()) {
+      assert.strictEqual(player.ready, false);
+    }
+  });
+
   it("returns to game selection when the last player still playing leaves", async () => {
     const room = await colyseus.createRoom<GameSelectionRoomState>("my_room", {});
     const client1 = await colyseus.connectTo(room, { name: "Tester" });

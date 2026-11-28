@@ -13,9 +13,9 @@ import {
   createCarPhysics, destroyCarPhysics, placeCar, removeCarBody, writeCar, type CarPhysics, type CarSnapshot,
 } from '@shared/games/cars/world'
 import type { LocalGameInput } from '@shared/local-players'
-import { PAD_BACK, PAD_START, slotOfPad } from '@core/local-players'
+import { PAD_BACK, slotOfPad } from '@core/local-players'
 import { textStyle } from '@core/ui'
-import { MiniGameParent } from '../MiniGameScene'
+import { MiniGameParent } from '../MiniGameParent'
 import { CAR_COLORS, createCarShape } from '../cars/carShape'
 import { COLOR_DIRT } from '../cars/ground'
 import { CarMotionBlur } from '../cars/motionBlur'
@@ -172,9 +172,9 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
     camera.fadeIn(FADE_IN_MS, 0, 0, 0)
     this.uiCamera = this.cameras.add(0, 0, width, height).ignore(this.worldLayer)
 
-    // Start (or Back) on the pad in a player's controller slot: that player escapes (no keyboard)
+    // Back on the pad in a player's controller slot: that player escapes (no keyboard; Start = the in-game menu)
     this.input.gamepad?.on('down', (pad: Input.Gamepad.Gamepad, button: Input.Gamepad.Button) => {
-      if (button.index !== PAD_START && button.index !== PAD_BACK) return
+      if (button.index !== PAD_BACK || pad === this.menuPad) return
       const slot = slotOfPad(this.input.gamepad, pad)
       if (slot >= 0 && !this.dropped) this.room.send('escape', { slot })
     })
@@ -297,7 +297,7 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
     const due = this.predict.tick(time)
     const live = this.input.enabled
     for (let i = 0; i < due && !this.dropped; i++) {
-      readLocalInputs(live ? this.input.gamepad : undefined, this.gameInput.data)
+      readLocalInputs(live ? this.input.gamepad : undefined, this.gameInput.data, this.menuPad)
       this.gameInput.send()
     }
 

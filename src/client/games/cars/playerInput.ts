@@ -46,11 +46,14 @@ const slotScratch: GameInputLike = { x: 0, y: 0, buttons: 0 }
 
 /**
  * Every controller slot's input into the connection's wire input: the pad in that slot, whichever
- * it is (none = idle). The server only reads the slots we have players in.
+ * it is (none = idle). The server only reads the slots we have players in. `muted`: a pad that drives
+ * nothing (the one navigating the in-game menu).
  */
-export function readLocalInputs(gamepad: Input.Gamepad.GamepadPlugin | undefined, out: LocalGameInput) {
+export function readLocalInputs(gamepad: Input.Gamepad.GamepadPlugin | undefined, out: LocalGameInput,
+  muted?: Input.Gamepad.Gamepad) {
   for (let slot = 0; slot < MAX_LOCAL_PLAYERS; slot++) {
-    readDriveInput(padOfSlot(gamepad, slot), slotScratch)
+    const pad = padOfSlot(gamepad, slot)
+    readDriveInput(pad === muted ? undefined : pad, slotScratch)
     setSlotInput(out, slot, slotScratch)
   }
 }

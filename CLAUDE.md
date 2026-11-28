@@ -34,6 +34,8 @@ src/client/core/ui.ts   shared menu widgets: createButton / setButtonEnabled / s
                         setButtonFocused, FONT_FAMILY, textStyle, titleStyle, createPadGlyph / setPadGlyphLit, HTML
                         ones for panels over the game: createHtmlButton, htmlInputStyle
 src/client/core/menu-nav.ts   `MenuNav`: gamepad navigation for menu scenes (see Menu navigation in Notes)
+src/client/core/nav-target.ts   `navTarget`: MenuNav's pure "nearest item that way" pick (scale-free: item
+                        positions in any units, list indices too; test/menu-nav.test.ts)
 src/client/core/text-keyboard.ts   `TextKeyboard`: on-screen QWERTY keyboard overlay for typing with a gamepad
 src/client/core/sandbox.ts   `SANDBOX_GAME` from `VITE_SANDBOX` (dev only), see Sandbox mode in Notes
 src/client/core/devtool.ts   `DEV_TOOL` from `VITE_DEVTOOL` (dev only), see Dev tools in Notes
@@ -52,7 +54,8 @@ src/client/game/scenes Lobby.ts (startup scene: connects to the `lobby` room, na
                        with ready state and A/B hints on ours — all rendered from the room state; the creator's
                        gear (or Start) → SettingsPanel.ts, a full-screen HTML panel with the selected game's settings editor)
 src/client/games/      mini-game scenes: registry.ts (`MINI_GAMES` id → scene key + lazy `import()`),
-                       MiniGameScene.ts (base: room handlers, back to selection/lobby),
+                       MiniGameParent.ts (base: room handlers, back to selection/lobby, the Start menu),
+                       GameMenu.ts (the in-game menu overlay, see In-game menu in Notes),
                        settings.ts (`MINI_GAMES` id → room settings editor; none = "No settings available"),
                        placeholder/PlaceholderGame.ts (one dot per player, any key → random color),
                        cars/ (client code every car game shares: carShape.ts (car sprite, `CAR_COLORS` by seat),
@@ -108,7 +111,7 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   `main.ts` provides the common config (1920×1080, `Scale.FIT`, `parent: 'game-container'`).
   Ctrl+←/→ cycles games (ignored while an `<input>` has focus). The first entry is the startup scene.
 - **Mini-games**: one persistent Phaser `Game` runs Lobby → GameSelectionRoom → mini-game; don't create a
-  new `Game` per mini-game (destroying it leaves the room). A mini-game extends `MiniGameScene`
+  new `Game` per mini-game (destroying it leaves the room). A mini-game extends `MiniGameParent`
   (`createGame` / `renderState`, optional `onDroppedChanged` / `disposeGame`) and is listed in
   `src/client/games/registry.ts`; GameSelectionRoom loads and `scene.add`s it when `phase` becomes `"playing"`.
   Physics is per scene: `super({ key, physics: { default: 'arcade' | 'matter', ... } })`, none if omitted;
@@ -228,12 +231,18 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   `ROAD_WIDTH`), by index so backtracking keeps it); `RoadPiece.lanes` `{ from, to }`, start straight 10 lanes. Width is
   per sample (`RoadSample.halfWidth`, `isOnRoad`; `roadHalfWidthAt`); obstacle and sandbox CPU lanes scale with it
   (`laneOffset`: ×1 on a full-width road); `RoadView` draws lane pieces with the lane look (`drawRoadPiece` `lanes`).
+- **In-game menu** (`MiniGameParent` + `games/GameMenu.ts`, every mini-game, nothing per game): Start on the pad in
+  one of our controller slots opens an HTML overlay over the game, which keeps running: Continue, and Back to lobby
+  (leaves the room, no "room was closed" notice) or, for the room's creator (`state.creator`; none in the sandbox),
+  Return to game selection (`returnToSelection` message: creator only, `"playing"` only, `endGame()` for everyone).
+  Only that pad navigates it (its own revealed `MenuNav`; B / Back / Start = Continue), and while it's open games
+  ignore that pad (`menuPad`: `readLocalInputs(…, muted)`, button handlers skip it). Games never use Start themselves.
 - Room `phase`: `"selection"` → `"playing"` once every player is ready (checked on `setReady` and on leave).
   Clients follow it: GameSelectionRoom starts the selected game's scene via the registry (`car-roquelike` →
   `CarRoquelikeGame`, the placeholder entries → `PlaceholderGame`), which goes back if the phase returns to `"selection"`.
 - Placeholder game messages (`{ slot }` or no payload = slot 0, `"playing"` only; the pad in a player's slot sends them,
   no keyboard): `changeColor` (any button) — the server picks a random
-  `Player.color`; dots start at `DEFAULT_DOT_COLOR` (red). `escape` (Start/Back) — sets `Player.escaped`
+  `Player.color`; dots start at `DEFAULT_DOT_COLOR` (red). `escape` (Back) — sets `Player.escaped`
   ("ESC" in the dot); once every player has escaped (checked on `escape` and on leave) the phase returns
   to `"selection"` and everyone's `ready`/`escaped`/`color` reset.
 - **car-roquelike**: server-authoritative matter world (`CarRoquelikeSim`, 30 inputs/s, physics
@@ -252,7 +261,7 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   of top speed), steering its rear at it; once backing up faster than `CAR_REVERSING_SPEED` the cone widens to all but
   `CAR_FORWARD_CONE` (90°) around straight ahead (the whole rear half, 180° in total), so it keeps reversing until the stick points into the front half; no extra state. No handbrake (buttons don't drive). Per controller slot (`readLocalInputs`): the D-pad of the pad in it
   and left stick (round deadzone), summed and capped at length 1;
-  Start/Back = escape (that player). All local cars are predicted with their slot of the
+  Back = escape (that player). All local cars are predicted with their slot of the
   command; only the other connections' cars repeat `inX`/`inY`/`inButtons`.
   Cars without an input coast (wheels straight). Handling (`handling.ts`, `driveCar`, called by
   `stepCarWorld` before each matter update with the resolved controls and the top speed there): an axle
@@ -378,7 +387,7 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   the drop in `lives`), the last one explodes it (`Car.eliminated`, body removed; client tween explosion). Round
   end as car-roquelike (`carWinner`, `WIN_TEXT_TICKS` then `WIN_FADE_TICKS`, restart with new spawn poses and full
   lives; everyone out = restart at once); HUD on its own camera so the fades are the world's only. Room tests
-  skip the countdown with the sim's `setRoundTick` and take lives with `loseLife`. Start/Back = escape. A map's pieces are `MapPiece`s
+  skip the countdown with the sim's `setRoundTick` and take lives with `loseLife`. Back = escape. A map's pieces are `MapPiece`s
   (`map-piece.ts`): a `RoadPieceShape`, or a `road` piece: two parts (corners, or a straight when dead straight;
   radius up to `MAX_PART_RADIUS`) joined smoothly, stored as the start pose + `parts` relative to it (so moving /
   turning one is just its pose) and lanes: `lanes` (start, kept up to the joint) and `endLanes`, an even number 2..10 each (`LANE_STEP` 2; default 2,

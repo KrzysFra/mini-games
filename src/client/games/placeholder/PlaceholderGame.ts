@@ -2,7 +2,7 @@ import { GameObjects, Input } from 'phaser'
 import { DEFAULT_DOT_COLOR, MAX_PLAYERS_PER_ROOM } from '@shared/constants'
 import { PAD_BACK, PAD_START, slotOfPad } from '@core/local-players'
 import { textStyle, titleStyle } from '@core/ui'
-import { MiniGameParent } from '../MiniGameScene'
+import { MiniGameParent } from '../MiniGameParent'
 
 /** The fields of the server's room state this scene reads. */
 interface PlayerView {
@@ -53,7 +53,7 @@ export class PlaceholderGame extends MiniGameParent<RoomStateView> {
 
     const centerX = this.scale.width / 2
     this.add.text(centerX, 90, 'Placeholder Game', titleStyle).setOrigin(0.5)
-    this.add.text(centerX, 180, 'Press any button to change your color, Start / Back to stop', textStyle(32, '#9fb3bb'))
+    this.add.text(centerX, 180, 'Press any button to change your color, Back to stop, Start for the menu', textStyle(32, '#9fb3bb'))
       .setOrigin(0.5)
     this.statusText = this.add.text(centerX, 240, '', textStyle(26, '#d9776c')).setOrigin(0.5)
 
@@ -62,8 +62,9 @@ export class PlaceholderGame extends MiniGameParent<RoomStateView> {
     // Only the pads in our players' controller slots count (no keyboard)
     this.input.gamepad?.on('down', (pad: Input.Gamepad.Gamepad, button: Input.Gamepad.Button) => {
       const slot = slotOfPad(this.input.gamepad, pad)
-      if (slot < 0 || this.dropped) return
-      const escape = button.index === PAD_START || button.index === PAD_BACK
+      // Start opens the in-game menu (`MiniGameParent`), which then has this pad
+      if (slot < 0 || this.dropped || button.index === PAD_START || pad === this.menuPad) return
+      const escape = button.index === PAD_BACK
       this.room.send(escape ? 'escape' : 'changeColor', { slot })
     })
   }

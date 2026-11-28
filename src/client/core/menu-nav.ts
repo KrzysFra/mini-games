@@ -1,11 +1,12 @@
 import type { Input, Scene } from 'phaser'
 import { PAD_A } from './local-players'
+import { navTarget } from './nav-target'
 
 /** Something the gamepad highlight can land on. */
 export interface NavItem {
   /** Stable id: the highlight stays on the item with this key when the items are rebuilt. */
   key: string
-  /** Center in screen layout coordinates (for scrolled lists: unscrolled), for spatial movement. */
+  /** Center in layout coordinates (any scale; for scrolled lists: unscrolled), for spatial movement (`navTarget`). */
   x: number
   y: number
   setFocused(focused: boolean): void
@@ -29,8 +30,6 @@ const STICK_THRESHOLD = 0.5
 /** Holding a direction: the first repeat after this long (ms), then every `REPEAT_MS`. */
 const REPEAT_DELAY_MS = 400
 const REPEAT_MS = 150
-/** Sideways distance weighs this much more than distance along the direction when picking a target. */
-const SIDEWAYS_WEIGHT = 2
 
 /** A pad's direction from its D-pad or left stick (dominant axis), if any. */
 const padDirection = (pad: Input.Gamepad.Gamepad): Direction | undefined => {
@@ -149,22 +148,8 @@ export class MenuNav {
       return
     }
 
-    // Nearest item that way, preferring ones in line
     const [dx, dy] = VECTORS[direction]
-    let best: NavItem | undefined
-    let bestScore = Infinity
-    for (const item of this.items) {
-      if (item === current) continue
-      const vx = item.x - current.x
-      const vy = item.y - current.y
-      const along = vx * dx + vy * dy
-      if (along <= 1) continue
-      const score = along + Math.abs(vx * dy - vy * dx) * SIDEWAYS_WEIGHT
-      if (score < bestScore) {
-        bestScore = score
-        best = item
-      }
-    }
-    if (best) this.focus(best)
+    const target = navTarget(this.items, current, dx, dy)
+    if (target) this.focus(target)
   }
 }

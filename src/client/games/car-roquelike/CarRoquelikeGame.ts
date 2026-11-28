@@ -14,10 +14,10 @@ import {
 } from '@shared/games/car-roquelike/physics'
 import { cameraCenter } from '@shared/games/car-roquelike/camera'
 import type { LocalGameInput } from '@shared/local-players'
-import { PAD_BACK, PAD_START, slotOfPad } from '@core/local-players'
+import { PAD_BACK, slotOfPad } from '@core/local-players'
 import { SANDBOX_GAME, SANDBOX_ROOM } from '@core/sandbox'
 import { textStyle } from '@core/ui'
-import { MiniGameParent } from '../MiniGameScene'
+import { MiniGameParent } from '../MiniGameParent'
 import { CpuDrivers } from './CpuDrivers'
 import { DestructionView } from './DestructionView'
 import { CAR_COLORS, createCarShape } from '../cars/carShape'
@@ -204,9 +204,9 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     this.winFadingOut = false
     this.uiCamera = this.cameras.add(0, 0, this.scale.width, this.scale.height).ignore(this.worldLayer)
 
-    // Start (or Back) on the pad in a player's controller slot: that player escapes (no keyboard)
+    // Back on the pad in a player's controller slot: that player escapes (no keyboard; Start = the in-game menu)
     this.input.gamepad?.on('down', (pad: Input.Gamepad.Gamepad, button: Input.Gamepad.Button) => {
-      if (button.index !== PAD_START && button.index !== PAD_BACK) return
+      if (button.index !== PAD_BACK || pad === this.menuPad) return
       const slot = slotOfPad(this.input.gamepad, pad)
       if (slot >= 0) this.sendEscape(slot, `gamepad button ${button.index}`)
     })
@@ -436,7 +436,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     // drive with no input (brake) instead
     const live = this.input.enabled
     for (let i = 0; i < due && !this.dropped; i++) {
-      readLocalInputs(live ? this.input.gamepad : undefined, this.gameInput.data)
+      readLocalInputs(live ? this.input.gamepad : undefined, this.gameInput.data, this.menuPad)
       this.gameInput.send()
     }
 

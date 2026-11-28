@@ -115,10 +115,6 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
     },
 
     /**
-     * A local player (`{ slot }`, default 0) wants to stop the running game. Once everyone has,
-     * the room goes back to game selection.
-     */
-    /**
      * Another of the connection's controller slots joins (`{ slot }`; A on that pad in game
      * selection): a new player, not ready. Ignored outside `"selection"`, for a slot already in, or
      * with no free seat. The connection's players are renamed, as it may no longer be just one.
@@ -156,7 +152,21 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
       this.startIfAllReady()
     },
 
-    escape:(client: Client, message: unknown) => {
+    /**
+     * The creator ends the running game for everyone (its in-game menu): back to game selection,
+     * everyone reset. Ignored from anyone else and outside `"playing"`.
+     */
+    returnToSelection: (client: Client) => {
+      if (this.state.phase !== "playing" || !this.isCreator(client)) { return }
+      console.log("room", this.roomId, "back to game selection (by its creator)")
+      this.endGame()
+    },
+
+    /**
+     * A local player (`{ slot }`, default 0) wants to stop the running game. Once everyone has,
+     * the room goes back to game selection.
+     */
+    escape: (client: Client, message: unknown) => {
       if (this.state.phase !== "playing") { return }
       const id = localPlayerId(client.sessionId, messageSlot(message))
       const player = this.state.players.get(id)

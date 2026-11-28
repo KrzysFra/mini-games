@@ -21,7 +21,7 @@ body {
 
 /* Room settings panel open: it covers the screen, so no gamepad box over it */
 .settings-open > .gamepad-indicator,
-/* A mini-game is running (`MiniGameScene.ts`): no gamepad box over any game */
+/* A mini-game is running (`MiniGameParent.ts`): no gamepad box over any game */
 .mini-game-running > .gamepad-indicator {
     display: none !important;
 }
