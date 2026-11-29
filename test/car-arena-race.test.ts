@@ -207,6 +207,52 @@ describe("car-arena-race", () => {
       }
     });
 
+    /** Drive a lone CPU from `start` at `target` for up to `seconds`; the tick it got there (or undefined) and its body. */
+    const driveTo = (map: ReturnType<typeof arenaMap>, start: { x: number, y: number, angle: number }, target: Point, seconds: number) => {
+      const physics = createCarPhysics();
+      setBuildingBodies(physics, map.buildings ?? []);
+      const body = placeCar(physics, "cpu", { ...start, vx: 0, vy: 0, av: 0 });
+      const driver = new CpuDriver(new NavGrid(map), seededRandom(1));
+      const input = { dirX: 0, dirY: 0 };
+      const inputs = new Map([["cpu", input]]);
+      for (let tick = 0; tick < seconds * TICK_RATE; tick++) {
+        driver.drive(body, { green: target, orange: undefined, danger: false }, input);
+        stepArena(map, physics, inputs, PHYSICS_SUBSTEPS, PHYSICS_STEP_MS);
+        if (isInCircle(target, body.position.x, body.position.y)) return { tick, body };
+      }
+      return { tick: undefined, body };
+    };
+
+    it("turn round forward in the open instead of backing all the way", () => {
+      const { tick, body } = driveTo(arenaMap("crossroads"), { x: 0, y: 0, angle: 0 }, { x: -700, y: 0 }, 20);
+      assert.ok(tick !== undefined && tick < 5 * TICK_RATE, `reached in ${tick} ticks`);
+      assert.ok(Math.cos(body.angle) < -0.5, "facing the target when it got there");
+    });
+
+    it("back out of a dead end too narrow to turn round in", () => {
+      const map = {
+        ...arenaMap("crossroads"),
+        buildings: [
+          { x: 0, y: -60, width: 500, height: 40, angle: 0 },
+          { x: 0, y: 60, width: 500, height: 40, angle: 0 },
+          { x: 270, y: 0, width: 40, height: 160, angle: 0 },
+        ],
+      };
+      const { tick } = driveTo(map, { x: 200, y: 0, angle: 0 }, { x: -400, y: 0 }, 10);
+      assert.ok(tick !== undefined, "got out and reached the target");
+    });
+
+    it("with no way to the target, plan to the nearest point it can reach", () => {
+      const map = { ...arenaMap("crossroads"), buildings: [{ x: 0, y: 0, width: 60, height: 1400, angle: 0 }] };
+      const grid = new NavGrid(map);
+      const target = { x: 400, y: 0 };
+      assert.strictEqual(grid.path({ x: -1000, y: 0 }, target), undefined);
+      // The wall runs off the grid: the nearest reachable cell is just left of it
+      const path = grid.smoothPath({ x: -400, y: 0 }, target);
+      const end = path[path.length - 1];
+      assert.ok(end.x < 0 && end.x > -100, `ends by the wall (${end.x.toFixed(0)}, ${end.y.toFixed(0)})`);
+    });
+
     it("head for the orange circle while in danger, else the green one", () => {
       const green = { x: 1, y: 1 };
       const orange = { x: 2, y: 2 };

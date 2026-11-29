@@ -403,9 +403,14 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   player; topped up at game start and each new round; a player joining a full game takes a CPU's seat). A CPU heads
   for the orange circle while in danger, else the green one (`cpuTarget`), along an A* path on a 30 px grid over the
   screen (`NavGrid`: buildings + clearance are walls, dirt costs 2× road; a circle centered in a wall cell is reached
-through the nearest open cell, `openCellNear`), replanned every 10 ticks, steering at a
-  point 90 ahead on it; its input goes into `Car.inX`/`inY` like a player's, so clients predict it the same way; stuck
-  (slow for 1.5 s) it drives off in a random direction briefly. The sim and the client read the map at game start (`arenaMapFor`). Server-authoritative like
+through the nearest open cell, `openCellNear`; cells by a wall cost a bit more, so paths keep mid-street; no way there
+at all: to the reachable cell nearest it), replanned every 10 ticks and pulled tight into straight legs
+  (`smoothPath`, line of sight on a 6 px building mask, `clear`); it steers at the furthest point along it in sight
+  (lookahead grows with speed) and plans its speed: every corner within 450 allows a speed from its turn and the room
+  around it (`cornerSpeed`), and it brakes in time for the slowest. Target behind it: in a tight spot it backs up
+  toward it, else turns round forward (its input never falls into the controls' reverse cone by accident). Its input
+  goes into `Car.inX`/`inY` like a player's, so clients predict it the same way; stuck (slow for 0.6 s) it backs out the
+  other way from how it got stuck, then, if that's stuck too, a random way briefly. The sim and the client read the map at game start (`arenaMapFor`). Server-authoritative like
   car-roquelike (`CarArenaRaceSim`, `state.cars`, client predicts with `predict.sim`). Cars start at rest on a
   circle of `SPAWN_RADIUS` (4 car lengths) around the map's spawn point, at a random spot and heading each
   (`rollSpawnPoses`, server only, once per round: 8 evenly spaced slots shuffled over the seats, the
