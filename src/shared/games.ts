@@ -9,6 +9,7 @@ export interface MiniGameInfo {
 export const MINI_GAMES: readonly MiniGameInfo[] = [
   { id: "car-roquelike", title: "car-roquelike", description: "Drive, crash, repeat." },
   { id: "car-arena-race", title: "car-arena-race", description: "Cars at a crossroads." },
+  { id: "pill-street", title: "pill-street", description: "2.5D test: pills out for a walk." },
   { id: "placeholder-1", title: "Placeholder Game 1", description: "A mini-game yet to be made." },
   { id: "placeholder-2", title: "Placeholder Game 2", description: "Another mini-game yet to be made." },
   { id: "placeholder-3", title: "Placeholder Game 3", description: "Yet another mini-game to be made." },

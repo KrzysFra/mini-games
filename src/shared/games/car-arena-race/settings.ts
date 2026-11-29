@@ -1,4 +1,5 @@
 import { DEFAULT_GOAL_GROUND, type GoalGround } from "./circles.js";
+import { DEFAULT_CPU_MIX, sanitizeCpuMix, type CpuMix } from "./cpu-mix.js";
 import type { ArenaMap } from "./map.js";
 import { arenaMap, ARENA_MAPS, DEFAULT_ARENA_MAP } from "./maps.js";
 
@@ -13,10 +14,12 @@ export interface CarArenaRaceSettings {
   cpus: boolean;
   /** Which ground a green circle may be placed on (`circles.ts`); at least one is on. */
   goalGround: GoalGround;
+  /** The proportions of CPU difficulty levels (`cpu-mix.ts`; `cpuLevelsFor` turns them into a level per CPU). */
+  cpuMix: CpuMix;
 }
 
 export const DEFAULT_ARENA_SETTINGS: CarArenaRaceSettings = {
-  map: DEFAULT_ARENA_MAP, cpus: true, goalGround: DEFAULT_GOAL_GROUND,
+  map: DEFAULT_ARENA_MAP, cpus: true, goalGround: DEFAULT_GOAL_GROUND, cpuMix: DEFAULT_CPU_MIX,
 };
 
 /** `goalGround` from untrusted input: a missing field gets its default; all off is invalid. */
@@ -35,16 +38,19 @@ function sanitizeGoalGround(raw: unknown): GoalGround | undefined {
 
 /**
  * Settings from untrusted input (a client message), or undefined if they aren't valid. A missing
- * `map` / `cpus` / `goalGround` (or one of its fields) gets its default.
+ * `map` / `cpus` / `goalGround` (or one of its fields) / `cpuMix` gets its default (a level missing
+ * from a given `cpuMix`: 0).
  */
 export function sanitizeArenaSettings(raw: unknown): CarArenaRaceSettings | undefined {
   if (typeof raw !== "object" || raw === null) return undefined;
-  const { map = DEFAULT_ARENA_MAP, cpus = DEFAULT_ARENA_SETTINGS.cpus, goalGround: rawGround } =
-    raw as { map?: unknown, cpus?: unknown, goalGround?: unknown };
+  const { map = DEFAULT_ARENA_MAP, cpus = DEFAULT_ARENA_SETTINGS.cpus, goalGround: rawGround, cpuMix: rawMix } =
+    raw as { map?: unknown, cpus?: unknown, goalGround?: unknown, cpuMix?: unknown };
   if (typeof map !== "string" || !Object.hasOwn(ARENA_MAPS, map) || typeof cpus !== "boolean") return undefined;
   const goalGround = sanitizeGoalGround(rawGround);
   if (!goalGround) return undefined;
-  return { map, cpus, goalGround };
+  const cpuMix = sanitizeCpuMix(rawMix);
+  if (!cpuMix) return undefined;
+  return { map, cpus, goalGround, cpuMix };
 }
 
 /** The settings in a room state's JSON (missing or broken: the defaults). */

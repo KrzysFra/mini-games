@@ -16,7 +16,10 @@ import {
 import { COUNTDOWN_TICKS, START_LIVES, WIN_FADE_TICKS, WIN_TEXT_TICKS } from "../src/shared/games/car-arena-race/round.js";
 import type { CarArenaRaceSim } from "../src/server/games/car-arena-race/CarArenaRaceSim.js";
 import type { Room } from "colyseus";
-import { CpuDriver, cpuTarget, NavGrid } from "../src/server/games/car-arena-race/CpuDriver.js";
+import { CpuDriver, cpuTarget, NavGrid, trimToCircle } from "../src/server/games/car-arena-race/CpuDriver.js";
+import { strategyValues, winChance, type StrategyCar } from "../src/server/games/car-arena-race/CpuStrategy.js";
+import { cpuLevelsFor, DEFAULT_CPU_MIX, sanitizeCpuMix } from "../src/shared/games/car-arena-race/cpu-mix.js";
+import { sanitizeArenaSettings } from "../src/shared/games/car-arena-race/settings.js";
 import { stepArena } from "../src/shared/games/car-arena-race/arena.js";
 import { setBuildingBodies } from "../src/shared/games/car-arena-race/building.js";
 import { createCarPhysics, placeCar } from "../src/shared/games/cars/world.js";
@@ -271,6 +274,41 @@ describe("car-arena-race", () => {
       assert.ok(path.every(p => !(Math.abs(p.x) <= 50 && Math.abs(p.y) <= 200)), "never through the building");
     });
 
+    /** The share of a path's length on road. */
+    const roadShare = (map: ReturnType<typeof arenaMap>, path: Point[]) => {
+      let on = 0;
+      let total = 0;
+      for (let i = 1; i < path.length; i++) {
+        const length = Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+        const steps = Math.max(1, Math.ceil(length / 5));
+        for (let s = 0; s < steps; s++) {
+          const t = (s + 0.5) / steps;
+          total += length / steps;
+          if (isOnRoad(map, path[i - 1].x + (path[i].x - path[i - 1].x) * t, path[i - 1].y + (path[i].y - path[i - 1].y) * t)) on += length / steps;
+        }
+      }
+      return on / total;
+    };
+
+    it("by time, take a longer way over the road over a shorter one across the dirt; by distance, the shorter", () => {
+      // Crossroads: from the horizontal road to the vertical one, around the corner or straight across the dirt
+      const map = arenaMap("crossroads");
+      const grid = new NavGrid(map);
+      const from = { x: -700, y: 0 };
+      const to = { x: 0, y: -600 };
+      const fastest = grid.smoothPath(from, to, { measure: "time" });
+      const shortest = grid.smoothPath(from, to, { measure: "distance" });
+      assert.ok(roadShare(map, fastest) > 0.9, `fastest on road ${roadShare(map, fastest).toFixed(2)}`);
+      assert.ok(roadShare(map, shortest) < 0.5, `shortest on road ${roadShare(map, shortest).toFixed(2)}`);
+    });
+
+    it("end a path where it comes into the circle", () => {
+      const path = trimToCircle([{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 100 }], { x: 200, y: 0 }, 50);
+      assert.deepStrictEqual(path, [{ x: 0, y: 0 }, { x: 150, y: 0 }]);
+      const untouched = [{ x: 0, y: 0 }, { x: 100, y: 0 }];
+      assert.deepStrictEqual(trimToCircle(untouched, { x: 0, y: 500 }, 50), untouched);
+    });
+
     it("plan a path to a target right by a building, through the open cell nearest to it", () => {
       const map = { ...arenaMap(undefined), buildings: [{ x: 0, y: 0, width: 100, height: 100, angle: 0 }] };
       const target = { x: 55, y: 0 }; // inside the building's clearance
@@ -278,6 +316,71 @@ describe("car-arena-race", () => {
       assert.ok(path && path.length > 2);
       assert.deepStrictEqual(path[path.length - 1], target);
       assert.ok(Math.hypot(path[path.length - 2].x - target.x, path[path.length - 2].y - target.y) <= 2 * 30 * Math.SQRT2);
+    });
+  });
+
+  describe("CPU levels", () => {
+    it("split CPUs by the mix's proportions, largest remainders first, easy first", () => {
+      const counts = (levels: string[]) => ["easy", "medium", "hard"].map(level => levels.filter(l => l === level).length);
+      assert.deepStrictEqual(counts(cpuLevelsFor(DEFAULT_CPU_MIX, 6)), [3, 2, 1]);
+      assert.deepStrictEqual(counts(cpuLevelsFor(DEFAULT_CPU_MIX, 7)), [4, 2, 1]);
+      assert.deepStrictEqual(counts(cpuLevelsFor(DEFAULT_CPU_MIX, 5)), [2, 2, 1]);
+      assert.deepStrictEqual(counts(cpuLevelsFor(DEFAULT_CPU_MIX, 1)), [1, 0, 0]);
+      assert.deepStrictEqual(counts(cpuLevelsFor({ easy: 0, medium: 0, hard: 2 }, 5)), [0, 0, 5]);
+      assert.deepStrictEqual(counts(cpuLevelsFor({ easy: 1, medium: 1, hard: 1 }, 8)), [3, 3, 2]);
+      assert.deepStrictEqual(cpuLevelsFor(DEFAULT_CPU_MIX, 3), ["easy", "easy", "medium"]);
+      assert.deepStrictEqual(cpuLevelsFor(DEFAULT_CPU_MIX, 0), []);
+    });
+
+    it("sanitize the mix: whole numbers 0..8, a missing level is 0, all 0 or junk is invalid", () => {
+      assert.deepStrictEqual(sanitizeCpuMix(undefined), DEFAULT_CPU_MIX);
+      assert.deepStrictEqual(sanitizeCpuMix({ hard: 2 }), { easy: 0, medium: 0, hard: 2 });
+      assert.deepStrictEqual(sanitizeCpuMix({ easy: 8, medium: 0, hard: 1 }), { easy: 8, medium: 0, hard: 1 });
+      for (const bad of [{ easy: 0, medium: 0, hard: 0 }, {}, { easy: 9 }, { easy: -1 }, { easy: 1.5 }, { easy: "1" }, null, 3]) {
+        assert.strictEqual(sanitizeCpuMix(bad), undefined, JSON.stringify(bad));
+      }
+      assert.deepStrictEqual(sanitizeArenaSettings({})?.cpuMix, DEFAULT_CPU_MIX);
+      assert.deepStrictEqual(sanitizeArenaSettings({ cpuMix: { medium: 1 } })?.cpuMix, { easy: 0, medium: 1, hard: 0 });
+      assert.strictEqual(sanitizeArenaSettings({ cpuMix: { easy: 0 } }), undefined);
+    });
+
+    it("win chances: equal cars share them, more lives and fewer rivals raise them", () => {
+      assert.ok(Math.abs(winChance(3, [3, 3, 3]) - 0.25) < 1e-9);
+      assert.ok(Math.abs(winChance(2, [2]) - 0.5) < 1e-9);
+      assert.strictEqual(winChance(0, [1]), 0);
+      assert.strictEqual(winChance(1, [0, 0]), 1);
+      assert.ok(winChance(3, [2, 2]) > winChance(2, [2, 2]));
+      assert.ok(winChance(2, [2, 2]) > winChance(2, [2, 2, 2]));
+    });
+
+    const car = (id: string, lives: number, danger: boolean, toOrange: number, toGreen: number): StrategyCar =>
+      ({ id, lives, danger, toOrange, toGreen });
+
+    it("hard: skip the orange circle when it would be the last there anyway and the green one hits others", () => {
+      const values = strategyValues("me", [
+        car("me", 2, true, 6, 2.5), car("a", 2, true, 1.5, 8), car("b", 2, true, 4, 8), car("c", 2, true, 4.5, 8),
+        car("leader", 2, false, 0, 5),
+      ]);
+      assert.ok(values.green > values.orange, JSON.stringify(values));
+    });
+
+    it("hard: with all its lives, skip it to knock out three cars on their last life", () => {
+      const values = strategyValues("me", [
+        car("me", 3, true, 2, 1.5), car("a", 1, true, 4, 9), car("b", 1, true, 4.5, 9), car("c", 1, true, 5, 9),
+        car("leader", 2, false, 0, 6),
+      ]);
+      assert.ok(values.green > values.orange, JSON.stringify(values));
+    });
+
+    it("hard: go for the orange circle when it gets there first, or when skipping would cost its last life", () => {
+      const early = strategyValues("me", [
+        car("me", 2, true, 1, 3), car("a", 2, true, 3, 8), car("b", 2, true, 4, 8), car("leader", 2, false, 0, 6),
+      ]);
+      assert.ok(early.orange > early.green, JSON.stringify(early));
+      const lastLife = strategyValues("me", [
+        car("me", 1, true, 6, 1), car("a", 1, true, 3, 8), car("b", 1, true, 4, 8), car("leader", 2, false, 0, 6),
+      ]);
+      assert.ok(lastLife.orange > lastLife.green, JSON.stringify(lastLife));
     });
   });
 
@@ -413,6 +516,15 @@ describe("car-arena-race", () => {
       assert.strictEqual(plain.state.cars.size, 3);
     });
 
+    it("gives the CPUs their levels from the settings' mix", async () => {
+      const { room, client1 } = await startGame(true);
+      const sim = simOf(room);
+      const levels = [...room.state.cars.keys()].filter(id => id.startsWith("cpu:")).map(id => sim.cpuLevel(id)).sort();
+      // 5 CPUs at 3:2:1
+      assert.deepStrictEqual(levels, ["easy", "easy", "hard", "medium", "medium"]);
+      assert.strictEqual(sim.cpuLevel(client1.sessionId), undefined, "players have no level");
+    });
+
     it("lets a player joining a full game take a CPU's seat", async () => {
       const { room } = await startGame(true);
       simOf(room).addPlayer("newcomer");
@@ -425,7 +537,7 @@ describe("car-arena-race", () => {
       const client = await colyseus.connectTo(room, { name: "Tester" });
       client.send("setGameSettings", { game: GAME, settings: { map: DEFAULT_ARENA_MAP } });
       await room.waitForNextMessage();
-      const defaults = { map: DEFAULT_ARENA_MAP, cpus: true, goalGround: DEFAULT_GOAL_GROUND };
+      const defaults = { map: DEFAULT_ARENA_MAP, cpus: true, goalGround: DEFAULT_GOAL_GROUND, cpuMix: DEFAULT_CPU_MIX };
       assert.deepStrictEqual(JSON.parse(room.state.gameSettings.get(GAME)), defaults);
       client.send("setGameSettings", { game: GAME, settings: { map: "no-such-map" } });
       await room.waitForNextMessage();

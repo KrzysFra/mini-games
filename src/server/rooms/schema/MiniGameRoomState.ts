@@ -87,6 +87,26 @@ export const ObstacleCar = schema({
 export type ObstacleCar = SchemaType<typeof ObstacleCar>
 
 /**
+ * A pill in pill-street (`shared/games/pill-street/world.ts`): its full state, so clients can adopt
+ * it for prediction, and the input the server last applied to it (other pills are predicted with it).
+ */
+export const Pill = schema({
+  x: t.float32(),
+  y: t.float32(),
+  vx: t.float32(),
+  vy: t.float32(),
+  /** The way it faces on the ground (radians, 0 = +x). */
+  facing: t.float32(),
+  inX: t.float32(),
+  inY: t.float32(),
+  /** Seat index: picks the spawn point (and a CPU's colors). */
+  seat: t.uint8(),
+  /** CPU pills (not players) are shown under this name; "" for players. */
+  name: t.string().default(""),
+})
+export type Pill = SchemaType<typeof Pill>
+
+/**
  * One input per connection per fixed tick (`defineInput`), shared by every mini-game that needs
  * continuous input: two analog axes plus a button bitmask per local player (`LocalGameInput` in
  * `shared/local-players.ts`): slot 0 in `x`, `y`, `buttons`, slots 1..3 in the numbered fields.
@@ -129,6 +149,8 @@ export const GameSelectionRoomState = schema({
   gameSettings: t.map("string"),
   /** car-roquelike: one car per player (by player id) while the game runs. */
   cars: t.map(Car),
+  /** pill-street: one pill per player (by player id) plus CPU pills (`cpu:<n>`) while the game runs. */
+  pills: t.map(Pill),
   /** car-roquelike: obstacle cars on the road, by id; cleared with each new round. */
   obstacles: t.map(ObstacleCar),
   /** Car games (car-roquelike, car-arena-race): rounds played since the game started; goes up on every restart. */

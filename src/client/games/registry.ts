@@ -25,10 +25,16 @@ const carArenaRace: ClientMiniGame = {
   load: () => import('./car-arena-race/CarArenaRaceGame').then(m => m.CarArenaRaceGame),
 }
 
+const pillStreet: ClientMiniGame = {
+  key: 'PillStreetGame',
+  load: () => import('./pill-street/PillStreetGame').then(m => m.PillStreetGame),
+}
+
 /** Client side of each `MINI_GAMES` entry (`src/shared/games.ts`), by id. */
 const CLIENT_MINI_GAMES: Record<string, ClientMiniGame> = {
   'car-roquelike': carRoquelike,
   'car-arena-race': carArenaRace,
+  'pill-street': pillStreet,
   'placeholder-1': placeholder,
   'placeholder-2': placeholder,
   'placeholder-3': placeholder,

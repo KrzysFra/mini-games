@@ -1,6 +1,7 @@
 import assert from "assert";
 
-import { failures, formatSummary, levelOf, runHarness, summarize } from "../scripts/cpu-map-harness.js";
+import { failures, formatSummary, levelOf, onlyLevel, runHarness, summarize } from "../scripts/cpu-map-harness.js";
+import { CPU_LEVELS } from "../src/shared/games/car-arena-race/cpu-mix.js";
 import { isInBuilding, MAX_MAP_BUILDINGS } from "../src/shared/games/car-arena-race/building.js";
 import { ARENA_MAP_NAMES, arenaMap } from "../src/shared/games/car-arena-race/maps.js";
 import { SPAWN_RADIUS } from "../src/shared/games/car-arena-race/spawn.js";
@@ -8,9 +9,9 @@ import { CAR_LENGTH } from "../src/shared/games/cars/constants.js";
 
 /**
  * The CPU_ car-arena-race maps are made for the CPU drivers: each must pass its level's bar in the CPU
- * harness (`scripts/cpu-map-harness.ts`: CPU-only games with the real sim). Here a shorter run than the
- * harness's default (3 seeds × 3 simulated minutes per map; seeded, so the result is always the same);
- * `npm run cpu-maps` runs the full one.
+ * harness (`scripts/cpu-map-harness.ts`: CPU-only games with the real sim) with CPUs of every difficulty
+ * (8 of one level at a time). Here a shorter run than the harness's default (3 seeds × 3 simulated minutes
+ * per map and CPU level; seeded, so the result is always the same); `npm run cpu-maps` runs the full one.
  */
 const CPU_MAPS = ARENA_MAP_NAMES.filter(name => name.startsWith("CPU_"));
 
@@ -38,12 +39,15 @@ describe("car-arena-race CPU_ maps", () => {
         }
       });
 
-      it(`passes the CPU harness at its level (${levelOf(name)})`, function () {
-        this.timeout(120_000);
-        const summary = summarize(runHarness(name, 3, 3));
-        const failed = failures(summary, levelOf(name));
-        assert.deepStrictEqual(failed, [], formatSummary(name, summary));
-      });
+      for (const cpuLevel of CPU_LEVELS) {
+        it(`passes the CPU harness at its level (${levelOf(name)}) with ${cpuLevel} CPUs`, function () {
+          this.timeout(120_000);
+          const mix = onlyLevel(cpuLevel);
+          const summary = summarize(runHarness(name, 3, 3, mix));
+          const failed = failures(summary, levelOf(name), mix);
+          assert.deepStrictEqual(failed, [], formatSummary(name, summary));
+        });
+      }
     });
   }
 });

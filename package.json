@@ -16,7 +16,8 @@
     "dev": "vite",
     "build:client": "vite build --mode client",
     "build:glyphs": "tsx scripts/build-pad-glyphs.ts",
-    "cpu-maps": "tsx scripts/cpu-map-harness.ts CPU_ --seeds 8 --minutes 4"
+    "cpu-maps": "tsx scripts/cpu-map-harness.ts CPU_ --seeds 8 --minutes 4 --levels",
+    "cpu-duel": "tsx scripts/cpu-map-harness.ts CPU_ --seeds 6 --minutes 4 --duel"
   },
   "author": "",
   "license": "UNLICENSED",

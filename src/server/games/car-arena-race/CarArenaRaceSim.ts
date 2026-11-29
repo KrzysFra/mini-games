@@ -3,6 +3,7 @@ import { setBuildingBodies } from "../../../shared/games/car-arena-race/building
 import {
   createCircleState, startCircles, stepCircles, type CircleState, type GoalGround, type Point,
 } from "../../../shared/games/car-arena-race/circles.js";
+import { cpuLevelsFor, type CpuLevel, type CpuMix } from "../../../shared/games/car-arena-race/cpu-mix.js";
 import type { ArenaMap } from "../../../shared/games/car-arena-race/map.js";
 import {
   COUNTDOWN_TICKS, START_LIVES, stepArenaRound, WIN_FADE_TICKS, WIN_TEXT_TICKS,
@@ -18,7 +19,7 @@ import {
 import { Car, type GameInput, type GameSelectionRoomState } from "../../rooms/schema/MiniGameRoomState.js";
 import { freeSeat, takeCarInputs } from "../cars/playerCars.js";
 import type { ServerMiniGame } from "../types.js";
-import { CpuDriver, NavGrid, type CpuView } from "./CpuDriver.js";
+import { CpuDriver, NavGrid, type CpuCarView, type CpuView } from "./CpuDriver.js";
 
 /** CPU cars' ids in `state.cars` (they aren't players): never a sessionId. */
 const CPU_ID_PREFIX = "cpu:";
@@ -37,8 +38,9 @@ const CPU_SKILL_MIN = 0.85;
  * then restarts.
  *
  * With the "Fill with CPUs" setting (on by default), every seat no player takes gets a CPU car
- * (`CpuDriver.ts`, ids `cpu:<n>`, named "CPU <n>"), topped up at game start and with every new
- * round; a player joining a full game takes a CPU's seat.
+ * (`CpuDriver.ts`, ids `cpu:<n>`, named "CPU <n> (<level>)"), topped up at game start and with every new
+ * round, when the CPUs also get their levels from the settings' `cpuMix` (`cpuLevelsFor`, in id
+ * order); a player joining a full game takes a CPU's seat.
  */
 export class CarArenaRaceSim implements ServerMiniGame {
   private world: CarPhysics = createCarPhysics();
@@ -57,6 +59,10 @@ export class CarArenaRaceSim implements ServerMiniGame {
   private goalGround: GoalGround;
   /** CPU drivers by car id, and their names. */
   private cpus = new Map<string, { driver: CpuDriver, name: string, input: CarInput }>();
+  /** The proportions of CPU levels (the settings' `cpuMix`). */
+  private cpuMix: CpuMix;
+  /** Reused: the cars in the round, for the hard CPUs' strategy. */
+  private cpuCars: CpuCarView[] = [];
   private navGrid: NavGrid | undefined;
   private cpuView: CpuView = { green: undefined, orange: undefined, danger: false };
 
@@ -66,6 +72,7 @@ export class CarArenaRaceSim implements ServerMiniGame {
     this.map = arenaMap(settings.map);
     this.fillWithCpus = settings.cpus;
     this.goalGround = settings.goalGround;
+    this.cpuMix = settings.cpuMix;
     setBuildingBodies(this.world, this.map.buildings ?? []);
     this.spawns = rollSpawnPoses(this.random, this.map.spawn);
     state.carRound = 0;
@@ -118,6 +125,23 @@ export class CarArenaRaceSim implements ServerMiniGame {
       this.cpus.set(id, { driver: new CpuDriver(this.navGrid, this.random, skill), name: `CPU ${n}`, input: { dirX: 0, dirY: 0 } });
       this.addPlayer(id);
     }
+    this.assignCpuLevels();
+  }
+
+  /** The CPUs' levels from the mix, in id order (easy first). */
+  private assignCpuLevels() {
+    const ids = [...this.cpus.keys()].sort((a, b) => Number(a.slice(CPU_ID_PREFIX.length)) - Number(b.slice(CPU_ID_PREFIX.length)));
+    const levels = cpuLevelsFor(this.cpuMix, ids.length);
+    ids.forEach((id, i) => {
+      const cpu = this.cpus.get(id);
+      cpu.driver.level = levels[i];
+      cpu.name = `CPU ${id.slice(CPU_ID_PREFIX.length)} (${levels[i]})`;
+    });
+  }
+
+  /** A CPU's level (undefined: not a CPU). */
+  cpuLevel(id: string): CpuLevel | undefined {
+    return this.cpus.get(id)?.driver.level;
   }
 
   /** Every CPU in the round picks its input, like a player's (replicated so clients predict it). */
@@ -125,11 +149,20 @@ export class CarArenaRaceSim implements ServerMiniGame {
     const { state, cpuView } = this;
     cpuView.green = state.greenShown ? { x: state.greenX, y: state.greenY } : undefined;
     cpuView.orange = state.orangeShown ? { x: state.orangeX, y: state.orangeY } : undefined;
+    this.cpuCars.length = 0;
+    for (const [id, body] of this.world.cars) {
+      const car = state.cars.get(id);
+      if (car && !car.eliminated) {
+        this.cpuCars.push({ id, x: body.position.x, y: body.position.y, lives: car.lives, danger: car.danger });
+      }
+    }
+    cpuView.cars = this.cpuCars;
     for (const [id, cpu] of this.cpus) {
       const body = this.world.cars.get(id);
       const car = state.cars.get(id);
       if (!body || !car) { continue; }
       cpuView.danger = car.danger;
+      cpuView.self = id;
       const input = cpu.driver.drive(body, cpuView, cpu.input);
       this.inputs.set(id, input);
       car.inX = input.dirX;

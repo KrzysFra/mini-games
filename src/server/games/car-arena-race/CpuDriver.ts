@@ -2,29 +2,36 @@ import type Matter from "matter-js";
 import { isOnRoad } from "../../../shared/games/car-arena-race/arena.js";
 import { worldToBuilding } from "../../../shared/games/car-arena-race/building.js";
 import { CIRCLE_RADIUS, type Point } from "../../../shared/games/car-arena-race/circles.js";
+import type { CpuLevel } from "../../../shared/games/car-arena-race/cpu-mix.js";
 import type { ArenaMap } from "../../../shared/games/car-arena-race/map.js";
 import {
   CAR_BRAKE, CAR_FORWARD_CONE, CAR_LENGTH, CAR_MAX_SPEED, CAR_REVERSE_CONE, CAR_REVERSING_SPEED, CAR_TURN_RATE, CAR_WIDTH,
-  DIRT_SPEED_FACTOR,
+  DIRT_SPEED_FACTOR, PHYSICS_STEP_MS,
 } from "../../../shared/games/cars/constants.js";
 import { clamp, type CarInput } from "../../../shared/games/cars/controls.js";
+import { strategyValues, type StrategyCar } from "./CpuStrategy.js";
 
 /**
  * car-arena-race's CPU drivers (server only; the room's "Fill with CPUs" setting puts one in every
- * seat no player takes). A CPU drives like a player, through a `CarInput`, so clients predict it
- * like any other car (`Car.inX` / `inY`).
+ * seat no player takes, at the levels of the settings' `cpuMix`). A CPU drives like a player, through
+ * a `CarInput`, so clients predict it like any other car (`Car.inX` / `inY`).
  *
- * What it aims for (`cpuTarget`): in danger, the orange circle (else it loses a life); otherwise
- * the green one (whoever gets there first puts everyone else in danger).
+ * What it aims for: in danger, the orange circle (else it loses a life); otherwise the green one
+ * (whoever gets there first puts everyone else in danger) (`cpuTarget`). A hard CPU in danger may
+ * skip the orange circle for the green one instead, when that improves its odds of winning
+ * (`CpuStrategy.ts`, from every car's estimated time to each circle: `NavGrid.timeField`).
  *
- * How it gets there: the cheapest path on a grid over the screen (`NavGrid`: buildings are walls,
- * dirt costs more than road, as cars drive half as fast on it, and cells by a wall cost a little
- * more, so paths keep to the middle of streets), re-planned every `REPLAN_TICKS` and pulled tight
- * into straight legs wherever the way is clear (`NavGrid.clear`, on a finer mask of the buildings).
- * It steers at the furthest point along the path it can see (up to a lookahead that grows with
- * speed), and plans its speed: each corner ahead allows a speed from how sharp it is and how much
- * room there is around it, and it brakes in time for the slowest one (`CpuDriver.allowedSpeed`).
- * Pinned against something, it backs out (turning its nose toward the path), then tries again.
+ * How it gets there (`NavGrid.path`), by level: easy takes the shortest way ("distance": dirt costs
+ * as much as road), medium and hard the fastest ("time": dirt costs what it does in time, as cars
+ * drive half as fast on it). Either way turning costs too (more the sharper the turn, and from the
+ * car's own heading the faster it is going), buildings are walls and cells by a wall cost a little
+ * more, so paths keep to the middle of streets. Re-planned every `REPLAN_TICKS` and pulled
+ * tight into straight legs wherever the way is clear and no slower (`NavGrid.smoothPath`, on a finer
+ * mask of the buildings). It steers at the furthest point along the path it can see (up to a
+ * lookahead that grows with speed), and plans its speed: each corner ahead allows a speed from how
+ * sharp it is and how much room there is around it, and it brakes in time for the slowest one
+ * (`CpuDriver.allowedSpeed`). Pinned against something, it backs out (turning its nose toward the
+ * path), then tries again.
  */
 
 /** Grid cell size (world units = pixels). */
@@ -38,15 +45,40 @@ const HALF_HEIGHT = 540 + GRID_MARGIN;
 /** Cells this close to a building are walls too (a car's half length, and a bit). */
 const BUILDING_CLEARANCE = CAR_LENGTH * 0.5 + 8;
 /** A straight leg keeps the car's center this far from buildings (half its diagonal, and a bit). */
-const SIGHT_CLEARANCE = Math.hypot(CAR_LENGTH, CAR_WIDTH) / 2 + 2;
-/** Cost of a cell on dirt, relative to road. */
-const DIRT_COST = 2;
+const SIGHT_CLEARANCE = Math.hypot(CAR_LENGTH, CAR_WIDTH) / 2 + 5;
+/**
+ * Cost of a cell on dirt, relative to road: by time (the fastest way; cars drive `DIRT_SPEED_FACTOR`
+ * as fast there), or by distance (the shortest way, easy CPUs).
+ */
+const DIRT_TIME = 1 / DIRT_SPEED_FACTOR;
 /** Extra cost of a cell right by a wall (fading out over `WALL_NEAR` px), so paths keep off walls. */
 const WALL_NEAR_COST = 0.6;
 const WALL_NEAR = 2 * CELL;
+/**
+ * Time lost turning (`path`), in road cells: `TURN_COST × (1 − cos turn)` per change of
+ * direction (a right angle: `TURN_COST`, turning round: twice that). Turning from the car's own
+ * heading at the start costs that times its speed's share of top speed (at least `MIN_START_TURN`).
+ */
+const TURN_COST = 2.5;
+const MIN_START_TURN = 0.3;
+/**
+ * The speed (px/s) time estimates count on for a road cell (cars rarely drive at top speed): road
+ * cell costs become seconds with it (`NavGrid.secondsTo`).
+ */
+const ESTIMATE_SPEED = 0.65 * CAR_MAX_SPEED * (1000 / PHYSICS_STEP_MS);
+const SECONDS_PER_COST = CELL / ESTIMATE_SPEED;
+/** A shortcut may be this much slower (cost units) than the path it cuts (sampling noise). */
+const SHORTCUT_TOLERANCE = 0.05;
 const REPLAN_TICKS = 10;
+/** A path to a circle ends where it comes this close to its center (a share of its radius): reached there. */
+const TRIM_SHARE = 0.6;
+/** A hard CPU in danger rethinks its choice (orange or green) this often, and switches only for this much better odds. */
+const DECIDE_TICKS = 10;
+const DECIDE_MARGIN = 0.01;
 /** A goal in a wall: open cells this many cells around it are tried instead (a circle's radius, about). */
 const GOAL_SEARCH = 2;
+/** Time fields kept per grid (the green and orange circles, and the ones before). */
+const TIME_FIELDS = 4;
 /** Steer at the furthest visible point along the path up to this far (+ `LOOKAHEAD_PER_SPEED` × speed). */
 const LOOKAHEAD_MIN = 45;
 const LOOKAHEAD_PER_SPEED = 22;
@@ -82,19 +114,62 @@ const STUCK_TICKS = 18;
 const BACK_OUT_TICKS = 22;
 const UNSTICK_TICKS = 18;
 
+/** How a path is measured: by time (the fastest way) or by distance (the shortest way). */
+export type PathMeasure = "time" | "distance";
+
+/** A path search's options (`NavGrid.path`): the car's heading and speed, how to measure, and whether an unreachable goal gets the nearest point instead. */
+export interface PathOptions {
+  heading?: number;
+  speed?: number;
+  measure?: PathMeasure;
+  nearest?: boolean;
+}
+
+/** The 16 directions `path` moves in (8 neighbours and the knight's moves between them), by angle. */
+const DIRECTIONS = [[1, 0], [2, 1], [1, 1], [1, 2], [0, 1], [-1, 2], [-1, 1], [-2, 1],
+  [-1, 0], [-2, -1], [-1, -1], [-1, -2], [0, -1], [1, -2], [1, -1], [2, -1]].map(([dc, dr]) => ({
+  dc, dr,
+  length: Math.hypot(dc, dr),
+  angle: Math.atan2(dr, dc),
+  /** The cells a move passes by on the way (must be open: no cutting past wall corners). */
+  via: Math.abs(dc) + Math.abs(dr) < 2 ? []
+    : Math.abs(dc) === 1 && Math.abs(dr) === 1 ? [[dc, 0], [0, dr]]
+      : Math.abs(dc) === 2 ? [[Math.sign(dc), 0], [Math.sign(dc), Math.sign(dr)]]
+        : [[0, Math.sign(dr)], [Math.sign(dc), Math.sign(dr)]],
+}));
+const DIRECTION_COUNT = DIRECTIONS.length;
+/** Turning cost (road cells) from one direction to another. */
+const TURN = new Float32Array(DIRECTION_COUNT * DIRECTION_COUNT);
+for (let a = 0; a < DIRECTION_COUNT; a++) {
+  for (let b = 0; b < DIRECTION_COUNT; b++) {
+    TURN[a * DIRECTION_COUNT + b] = TURN_COST * (1 - Math.cos(DIRECTIONS[b].angle - DIRECTIONS[a].angle));
+  }
+}
+
 /** Movement costs per map: walls (Infinity), road (1) and dirt. Built once per map. */
 export class NavGrid {
   readonly cols = Math.ceil((2 * HALF_WIDTH) / CELL);
   readonly rows = Math.ceil((2 * HALF_HEIGHT) / CELL);
+  /** Per cell, by time: walls Infinity, road 1, dirt `DIRT_TIME`, plus the cost of being by a wall. */
   readonly cost: Float32Array;
+  /** The same by distance: dirt costs as much as road. */
+  readonly distanceCost: Float32Array;
   /** Per cell: distance (px, roughly) from its center to the nearest wall cell's. */
   readonly wallDistance: Float32Array;
   private readonly fineCols = Math.ceil((2 * HALF_WIDTH) / FINE);
   private readonly fineRows = Math.ceil((2 * HALF_HEIGHT) / FINE);
   /** Per cell: 1 road, 0 dirt. */
   private readonly road: Uint8Array;
+  /** Per cell: the extra cost of being by a wall (`WALL_NEAR_COST`). */
+  private readonly near: Float32Array;
   /** Per fine cell: 1 too close to a building for a car's center. */
   private readonly fine: Uint8Array;
+  /** `path`'s search state, reused (per cell × direction). */
+  private readonly searchG: Float32Array;
+  private readonly searchParent: Int32Array;
+  private readonly searchStamp: Uint32Array;
+  private stamp = 0;
+  private readonly fields = new Map<string, Float32Array>();
 
   constructor(map: ArenaMap) {
     const buildings = map.buildings ?? [];
@@ -104,7 +179,9 @@ export class NavGrid {
     });
     const n = this.cols * this.rows;
     this.cost = new Float32Array(n);
+    this.distanceCost = new Float32Array(n);
     this.road = new Uint8Array(n);
+    this.near = new Float32Array(n);
     const wall = new Uint8Array(n);
     for (let cell = 0; cell < n; cell++) {
       const { x, y } = this.center(cell);
@@ -114,13 +191,16 @@ export class NavGrid {
     for (let cell = 0; cell < n; cell++) {
       if (wall[cell]) {
         this.cost[cell] = Infinity;
+        this.distanceCost[cell] = Infinity;
         continue;
       }
       const { x, y } = this.center(cell);
-      const near = Math.max(0, 1 - this.wallDistance[cell] / WALL_NEAR);
+      const near = WALL_NEAR_COST * Math.max(0, 1 - this.wallDistance[cell] / WALL_NEAR);
       const road = isOnRoad(map, x, y);
       this.road[cell] = road ? 1 : 0;
-      this.cost[cell] = (road ? 1 : DIRT_COST) + WALL_NEAR_COST * near;
+      this.near[cell] = near;
+      this.cost[cell] = (road ? 1 : DIRT_TIME) + near;
+      this.distanceCost[cell] = 1 + near;
     }
     // Each building marks the fine cells in reach of it (its bounding box, then the exact check)
     this.fine = new Uint8Array(this.fineCols * this.fineRows);
@@ -139,6 +219,9 @@ export class NavGrid {
         }
       }
     }
+    this.searchG = new Float32Array(n * DIRECTION_COUNT);
+    this.searchParent = new Int32Array(n * DIRECTION_COUNT);
+    this.searchStamp = new Uint32Array(n * DIRECTION_COUNT);
   }
 
   center(cell: number): Point {
@@ -171,115 +254,239 @@ export class NavGrid {
 
   /**
    * Whether a car can drive straight from `a` to `b`: no building in the way and, unless
-   * `dirtOk`, no dirt either (a leg that leaves the road is only fine where the path did).
+   * `dirtOk`, no dirt either.
    */
   clear(a: Point, b: Point, dirtOk: boolean): boolean {
+    return this.legCost(a, b, dirtOk ? 1 : Infinity, false) < Infinity;
+  }
+
+  /**
+   * The cost of driving straight from `a` to `b` (road cells: 1 per `CELL` px on road, `dirt` on dirt,
+   * with `nearWalls` plus the cost of being by a wall, as in the grid); Infinity with a building in the
+   * way. Starting by a building (a car scraping along it) is fine as long as the way leads out of it soon.
+   */
+  legCost(a: Point, b: Point, dirt: number, nearWalls = true): number {
     const length = Math.hypot(b.x - a.x, b.y - a.y);
     const steps = Math.max(1, Math.ceil(length / (FINE * 0.75)));
-    // Starting by a building (a car scraping along it) is fine as long as the way leads out of it soon
+    const step = length / steps / CELL;
     let leaving = this.ground(a.x, a.y) === 2;
+    let cost = 0;
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
       const ground = this.ground(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
       if (ground === 2) {
-        if (!leaving || length * t > LEAVE_WALL_DISTANCE) return false;
+        if (!leaving || length * t > LEAVE_WALL_DISTANCE) return Infinity;
+        cost += step;
         continue;
       }
       leaving = false;
-      if (ground === 1 && !dirtOk) return false;
+      const x = a.x + (b.x - a.x) * t;
+      const y = a.y + (b.y - a.y) * t;
+      cost += (ground === 1 ? dirt : 1) * step + (nearWalls ? this.near[this.cellAt(x, y)] * step : 0);
+      if (cost === Infinity) return Infinity;
     }
-    return true;
+    return cost;
   }
 
   /**
-   * The cheapest path (A*, 8 neighbours, no cutting past wall corners) from `from` to `to`, as cell
-   * centers ending at `to` itself. Undefined if there is none. Starting in a wall is allowed; a `to` in a wall
-   * (a circle by a building) is reached through the nearest open cell within `GOAL_SEARCH` cells of it.
-   * With `nearest`, an unreachable `to` gets the path to the reachable cell nearest to it instead.
+   * The cheapest path for a car at `from`, facing `heading` at `speed` (units per physics step), to
+   * `to`, as cell centers ending at `to` itself; by time (the fastest: dirt costs more) or distance
+   * (the shortest). A* over (cell, direction) in 16 directions (no cutting past wall corners), where a
+   * change of direction costs the time turning takes (`TURN_COST`; turning from the car's own heading
+   * costs less the slower it goes). Starting in a wall is allowed; a `to` in a wall (a circle by a
+   * building) is reached through the nearest open cell within `GOAL_SEARCH` cells of it. Undefined if
+   * there is no way there, or with `nearest` the path to the reachable cell nearest to it instead.
    */
-  path(from: Point, to: Point, nearest = false): Point[] | undefined {
+  path(from: Point, to: Point, { heading = 0, speed = 0, measure = "time", nearest = false }: PathOptions = {}): Point[] | undefined {
+    const costs = measure === "time" ? this.cost : this.distanceCost;
+    const { cols, rows, searchG: g, searchParent: parent, searchStamp: seen } = this;
+    const stamp = ++this.stamp;
     const start = this.cellAt(from.x, from.y);
-    let goal = this.openCellNear(to) ?? (nearest ? this.cellAt(to.x, to.y) : undefined);
+    const goal = this.openCellNear(to) ?? (nearest ? this.cellAt(to.x, to.y) : undefined);
     if (goal === undefined) return undefined;
     const goalCenter = this.center(goal);
-    const n = this.cols * this.rows;
-    const g = new Float32Array(n).fill(Infinity);
-    const parent = new Int32Array(n).fill(-1);
-    const closed = new Uint8Array(n);
-    const heap = new MinHeap();
     const h = (cell: number) => {
       const c = this.center(cell);
       return Math.hypot(c.x - goalCenter.x, c.y - goalCenter.y) / CELL;
     };
-    g[start] = 0;
-    heap.push(start, h(start));
-    let closest = start;
-    let closestH = h(start);
+    const heap = new MinHeap();
+    // Facing each direction at the start: the turn from the car's heading, cheaper the slower it goes
+    let facing = 0;
+    for (let d = 1; d < DIRECTION_COUNT; d++) {
+      if (Math.cos(DIRECTIONS[d].angle - heading) > Math.cos(DIRECTIONS[facing].angle - heading)) facing = d;
+    }
+    const startTurn = Math.max(MIN_START_TURN, Math.min(1, speed / CAR_MAX_SPEED));
+    const hStart = h(start);
+    for (let d = 0; d < DIRECTION_COUNT; d++) {
+      const state = start * DIRECTION_COUNT + d;
+      seen[state] = stamp;
+      g[state] = TURN[facing * DIRECTION_COUNT + d] * startTurn;
+      parent[state] = -1;
+      heap.push(state, g[state] + hStart);
+    }
+    // Closed states are marked with the next stamp
+    const closedStamp = ++this.stamp;
+    let found = -1;
+    let closest = start * DIRECTION_COUNT + facing;
+    let closestH = hStart;
     while (heap.size > 0) {
-      const cell = heap.pop();
-      if (closed[cell]) continue;
-      closed[cell] = 1;
-      if (cell === goal) break;
+      const state = heap.pop();
+      if (seen[state] === closedStamp) continue;
+      seen[state] = closedStamp;
+      const cell = Math.floor(state / DIRECTION_COUNT);
+      if (cell === goal) {
+        found = state;
+        break;
+      }
       const hCell = h(cell);
       if (hCell < closestH) {
         closestH = hCell;
-        closest = cell;
+        closest = state;
       }
-      const col = cell % this.cols;
-      const row = Math.floor(cell / this.cols);
-      for (let dr = -1; dr <= 1; dr++) {
-        for (let dc = -1; dc <= 1; dc++) {
-          if (dr === 0 && dc === 0) continue;
-          const r = row + dr;
-          const c = col + dc;
-          if (r < 0 || c < 0 || r >= this.rows || c >= this.cols) continue;
-          const next = r * this.cols + c;
-          const cost = this.cost[next];
-          if (cost === Infinity || closed[next]) continue;
-          if (dr !== 0 && dc !== 0 && (this.cost[row * this.cols + c] === Infinity || this.cost[r * this.cols + col] === Infinity)) continue;
-          const tentative = g[cell] + cost * (dr !== 0 && dc !== 0 ? Math.SQRT2 : 1);
-          if (tentative < g[next]) {
-            g[next] = tentative;
-            parent[next] = cell;
-            heap.push(next, tentative + h(next));
+      const dir = state % DIRECTION_COUNT;
+      const col = cell % cols;
+      const row = Math.floor(cell / cols);
+      const gState = g[state];
+      for (let d = 0; d < DIRECTION_COUNT; d++) {
+        const move = DIRECTIONS[d];
+        const c = col + move.dc;
+        const r = row + move.dr;
+        if (r < 0 || c < 0 || r >= rows || c >= cols) continue;
+        const next = r * cols + c;
+        const cost = costs[next];
+        if (cost === Infinity) continue;
+        // A knight's move passes through two cells besides the one it ends in (its cost: theirs too)
+        const knight = move.length > 2;
+        let sum = cost;
+        let open = true;
+        for (const [vc, vr] of move.via) {
+          const via = costs[(row + vr) * cols + col + vc];
+          if (via === Infinity) {
+            open = false;
+            break;
           }
+          sum += via;
+        }
+        if (!open) continue;
+        const nextState = next * DIRECTION_COUNT + d;
+        if (seen[nextState] === closedStamp) continue;
+        const moveCost = move.length * (knight ? sum / 3 : cost);
+        const tentative = gState + TURN[dir * DIRECTION_COUNT + d] + moveCost;
+        if (seen[nextState] !== stamp || tentative < g[nextState]) {
+          seen[nextState] = stamp;
+          g[nextState] = tentative;
+          parent[nextState] = state;
+          heap.push(nextState, tentative + h(next));
         }
       }
     }
-    const reached = g[goal] !== Infinity;
-    if (!reached && !nearest) return undefined;
-    if (!reached) goal = closest;
+    if (found < 0 && !nearest) return undefined;
+    const end = found >= 0 ? found : closest;
     const cells: number[] = [];
-    for (let cell = goal; cell !== -1; cell = parent[cell]) cells.push(cell);
+    for (let state = end; state !== -1; state = parent[state]) cells.push(Math.floor(state / DIRECTION_COUNT));
     cells.reverse();
     const points = cells.map(cell => this.center(cell));
-    if (reached) points[points.length - 1] = { x: to.x, y: to.y };
+    if (found >= 0) points[points.length - 1] = { x: to.x, y: to.y };
     return points;
   }
 
   /**
-   * `path` pulled tight: from `from`, each leg goes straight to the furthest point of the path it
-   * can (`clear`; over dirt only where the path between went over dirt too). Starts at `from`; `to`
-   * out of reach: ends as near to it as the car can get.
+   * A path pulled tight: from `from`, each leg goes straight to the furthest point of the path it
+   * can (no building in the way: `legCost`) without being slower than the path it cuts (by
+   * `measure`: by distance a straight leg always is the shortest; by time one over dirt may not be).
+   * The path: `path` (with the car's `heading` and `speed`). Starts at `from`; `to` out of reach: ends as
+   * near to it as the car can get.
    */
-  smoothPath(from: Point, to: Point): Point[] | undefined {
-    const raw = this.path(from, to, true);
-    if (!raw) return undefined;
+  smoothPath(from: Point, to: Point, options: PathOptions = {}): Point[] {
+    const measure = options.measure ?? "time";
+    const raw = this.path(from, to, { ...options, nearest: true });
+    const dirt = measure === "time" ? DIRT_TIME : 1;
     const points = [{ x: from.x, y: from.y }, ...raw.slice(1)];
-    const dirt = points.map(p => this.ground(p.x, p.y) !== 0);
+    // The cost along the path up to each point (a step blocked by the fine mask: by its length)
+    const along = [0];
+    for (let i = 1; i < points.length; i++) {
+      const leg = this.legCost(points[i - 1], points[i], dirt);
+      const length = Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y) / CELL;
+      along.push(along[i - 1] + (leg < Infinity ? leg : length * dirt));
+    }
     const out = [points[0]];
     let i = 0;
     while (i < points.length - 1) {
       let best = i + 1;
-      let dirtSoFar = dirt[i] || dirt[i + 1];
       for (let j = i + 2; j < points.length; j++) {
-        dirtSoFar ||= dirt[j];
-        if (this.clear(points[i], points[j], dirtSoFar)) best = j;
+        if (this.legCost(points[i], points[j], dirt) <= along[j] - along[i] + SHORTCUT_TOLERANCE) best = j;
       }
       out.push(points[best]);
       i = best;
     }
     return out;
+  }
+
+  /**
+   * The time (cost units, by time) from every cell to `to` (Dijkstra, 8 neighbours; walls: Infinity),
+   * for estimating any car's time there (`secondsTo`). The last few are kept (circles stay a while).
+   */
+  timeField(to: Point): Float32Array {
+    const key = `${to.x},${to.y}`;
+    const known = this.fields.get(key);
+    if (known) return known;
+    const { cols, rows, cost } = this;
+    const n = cols * rows;
+    const field = new Float32Array(n).fill(Infinity);
+    const goal = this.openCellNear(to) ?? this.cellAt(to.x, to.y);
+    const heap = new MinHeap();
+    field[goal] = 0;
+    heap.push(goal, 0);
+    const done = new Uint8Array(n);
+    while (heap.size > 0) {
+      const cell = heap.pop();
+      if (done[cell]) continue;
+      done[cell] = 1;
+      const col = cell % cols;
+      const row = Math.floor(cell / cols);
+      const here = cost[cell] === Infinity ? 1 : cost[cell];
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (dr === 0 && dc === 0) continue;
+          const r = row + dr;
+          const c = col + dc;
+          if (r < 0 || c < 0 || r >= rows || c >= cols) continue;
+          const next = r * cols + c;
+          if (cost[next] === Infinity || done[next]) continue;
+          if (dr !== 0 && dc !== 0 && (cost[row * cols + c] === Infinity || cost[r * cols + col] === Infinity)) continue;
+          const value = field[cell] + (here + cost[next]) / 2 * (dr !== 0 && dc !== 0 ? Math.SQRT2 : 1);
+          if (value < field[next]) {
+            field[next] = value;
+            heap.push(next, value);
+          }
+        }
+      }
+    }
+    if (this.fields.size >= TIME_FIELDS) this.fields.delete(this.fields.keys().next().value);
+    this.fields.set(key, field);
+    return field;
+  }
+
+  /**
+   * About how many seconds a car at `p` takes to reach the circle a `timeField` is of (its center within
+   * `CIRCLE_RADIUS`). A car in a wall cell (scraping a building): from the best cell next to it.
+   */
+  secondsTo(field: Float32Array, p: Point): number {
+    const cell = this.cellAt(p.x, p.y);
+    let value = field[cell];
+    if (value === Infinity) {
+      const col = cell % this.cols;
+      const row = Math.floor(cell / this.cols);
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          const r = row + dr;
+          const c = col + dc;
+          if (r < 0 || c < 0 || r >= this.rows || c >= this.cols) continue;
+          value = Math.min(value, field[r * this.cols + c] + 1);
+        }
+      }
+    }
+    return Math.max(0, value - CIRCLE_RADIUS / CELL) * SECONDS_PER_COST;
   }
 
   /** The cell `to` is in, or if that's a wall the open cell nearest to `to` within `GOAL_SEARCH` cells (none: undefined). */
@@ -377,11 +584,25 @@ class MinHeap {
   }
 }
 
-/** The circles as the room state has them, and whether this CPU is in danger. */
+/** A car in the round, as a hard CPU's strategy sees it. */
+export interface CpuCarView {
+  id: string;
+  x: number;
+  y: number;
+  lives: number;
+  danger: boolean;
+}
+
+/**
+ * The circles as the room state has them, and whether this CPU is in danger; for a hard CPU's
+ * strategy also its own car id (`self`) and every car still in the round (`cars`, itself included).
+ */
 export interface CpuView {
   green: Point | undefined;
   orange: Point | undefined;
   danger: boolean;
+  self?: string;
+  cars?: readonly CpuCarView[];
 }
 
 /** Where a CPU heads: the orange circle while in danger, else the green one (none: stay put). */
@@ -410,13 +631,23 @@ export class CpuDriver {
   /** Whether its last input backed up (stuck doing that: it gets out forward). */
   private backingUp = false;
   private backOutForward = false;
+  /** Hard only: skipping the orange circle (in danger) for the green one, and when to rethink that. */
+  private skip = false;
+  private decideIn = 0;
+  private decidedFor: Point | undefined;
 
-  /** `skill` (0..1]: its top throttle, so CPUs differ a little. */
-  constructor(private grid: NavGrid, private random: () => number, private skill = 1) {}
+  /**
+   * `skill` (0..1]: its top throttle, so CPUs differ a little. `level`: how it plans (see the top of
+   * the file); it may change between rounds.
+   */
+  constructor(private grid: NavGrid, private random: () => number, private skill = 1, public level: CpuLevel = "medium") {}
+
+  /** Whether it is (in danger and) skipping the orange circle for the green one (hard CPUs only). */
+  get skipping(): boolean { return this.skip; }
 
   /** This tick's input for the CPU's car (`body`), into `out`. */
   drive(body: Matter.Body, view: CpuView, out: CarInput): CarInput {
-    const target = cpuTarget(view);
+    const target = this.targetFor(view);
     out.dirX = 0;
     out.dirY = 0;
     if (!target) {
@@ -467,7 +698,9 @@ export class CpuDriver {
     const targetMoved = !this.target || this.target.x !== target.x || this.target.y !== target.y;
     if (targetMoved || --this.replanIn <= 0 || !this.path) {
       this.target = { ...target };
-      this.path = this.grid.smoothPath(position, target) ?? [{ x: position.x, y: position.y }, target];
+      const measure = this.level === "easy" ? "distance" : "time";
+      const path = this.grid.smoothPath(position, target, { measure, heading: angle, speed });
+      this.path = trimToCircle(path, target, CIRCLE_RADIUS * TRIM_SHARE);
       this.replanIn = REPLAN_TICKS;
     }
 
@@ -514,6 +747,41 @@ export class CpuDriver {
     out.dirX = Math.cos(drive) * throttle;
     out.dirY = Math.sin(drive) * throttle;
     return out;
+  }
+
+  /**
+   * Where it heads (`cpuTarget`), except that a hard CPU in danger rethinks every `DECIDE_TICKS`
+   * whether the green circle is the better bet (`CpuStrategy.ts`; it switches only for odds better
+   * by `DECIDE_MARGIN`, so it doesn't dither).
+   */
+  private targetFor(view: CpuView): Point | undefined {
+    const { green, orange } = view;
+    if (!view.danger || !orange || !green || this.level !== "hard" || !view.cars || view.self === undefined) {
+      this.skip = false;
+      this.decidedFor = undefined;
+      return cpuTarget(view);
+    }
+    // A new orange circle: a new choice
+    if (!this.decidedFor || this.decidedFor.x !== orange.x || this.decidedFor.y !== orange.y) {
+      this.decidedFor = { ...orange };
+      this.skip = false;
+      this.decideIn = 0;
+    }
+    if (--this.decideIn <= 0) {
+      this.decideIn = DECIDE_TICKS;
+      const orangeField = this.grid.timeField(orange);
+      const greenField = this.grid.timeField(green);
+      const cars: StrategyCar[] = view.cars.map(car => ({
+        id: car.id,
+        lives: car.lives,
+        danger: car.danger,
+        toOrange: this.grid.secondsTo(orangeField, car),
+        toGreen: this.grid.secondsTo(greenField, car),
+      }));
+      const values = strategyValues(view.self, cars);
+      this.skip = this.skip ? values.orange <= values.green + DECIDE_MARGIN : values.green > values.orange + DECIDE_MARGIN;
+    }
+    return this.skip ? green : orange;
   }
 
   /**
@@ -597,6 +865,30 @@ export class CpuDriver {
     }
     return room;
   }
+}
+
+/**
+ * A path to a circle, ended where it first comes within `radius` of its center: the car has reached
+ * it there, so no corner beyond should slow it down.
+ */
+export function trimToCircle(path: Point[], center: Point, radius: number): Point[] {
+  for (let i = 1; i < path.length; i++) {
+    const b = path[i];
+    if (Math.hypot(b.x - center.x, b.y - center.y) > radius) continue;
+    // The leg a–b enters the circle: end at the point it does
+    const a = path[i - 1];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const fx = a.x - center.x;
+    const fy = a.y - center.y;
+    const qa = dx * dx + dy * dy;
+    const qb = 2 * (fx * dx + fy * dy);
+    const qc = fx * fx + fy * fy - radius * radius;
+    if (qc <= 0 || qa < 1e-9) return path.slice(0, i + 1);
+    const t = (-qb - Math.sqrt(Math.max(0, qb * qb - 4 * qa * qc))) / (2 * qa);
+    return [...path.slice(0, i), lerp(a, b, Math.max(0, Math.min(1, t)))];
+  }
+  return path;
 }
 
 const lerp = (a: Point, b: Point, t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });

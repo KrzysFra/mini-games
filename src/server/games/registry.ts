@@ -1,5 +1,6 @@
 import { CarArenaRaceSim } from "./car-arena-race/CarArenaRaceSim.js";
 import { CarRoquelikeSim } from "./car-roquelike/CarRoquelikeSim.js";
+import { PillStreetSim } from "./pill-street/PillStreetSim.js";
 import type { ServerMiniGameFactory } from "./types.js";
 
 /**
@@ -9,6 +10,7 @@ import type { ServerMiniGameFactory } from "./types.js";
 const SERVER_MINI_GAMES: Record<string, ServerMiniGameFactory> = {
   "car-roquelike": state => new CarRoquelikeSim(state),
   "car-arena-race": state => new CarArenaRaceSim(state),
+  "pill-street": state => new PillStreetSim(state),
 };
 
 export const serverMiniGame = (id: string): ServerMiniGameFactory | undefined => SERVER_MINI_GAMES[id];

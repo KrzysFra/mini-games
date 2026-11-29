@@ -16,7 +16,8 @@ Browser-based multiplayer mini-games collection. Early development stage.
 - `npm run build` — builds `dist/client` and `dist/server`
 - `npm run loadtest` — `@colyseus/loadtest` with `loadtest/example.ts`
 - `npm run build:glyphs` — regenerates `public/fonts/pad-glyphs.otf` (committed) from `scripts/build-pad-glyphs.ts`
-- `npm run cpu-maps` — the CPU harness (`scripts/cpu-map-harness.ts`) on the `CPU_` car-arena-race maps (see car-arena-race in Notes)
+- `npm run cpu-maps` — the CPU harness (`scripts/cpu-map-harness.ts`) on the `CPU_` car-arena-race maps, once per CPU level
+  (see car-arena-race in Notes); `npm run cpu-duel` — head-to-head CPU levels (win shares, one process per map)
 - Dev-only routes: `/playground`, `/monitor`, `/dev/arena-maps` (disabled when `NODE_ENV=production`)
 
 ## Structure
@@ -74,13 +75,18 @@ src/client/games/      mini-game scenes: registry.ts (`MINI_GAMES` id → scene 
                        (dirt + road pieces), DestructionView.ts (void + crumbling edge),
                        CpuDrivers.ts, SettingsEditor.ts (obstacle weights table)),
                        car-arena-race/ (CarArenaRaceGame.ts, ArenaGroundView.ts (dirt + a map's pieces),
-                       SettingsEditor.ts (map picker))
+                       SettingsEditor.ts (CPUs, CPU mix, goal ground, map picker)),
+                       pill-street/ (see pill-street in Notes: PillStreetGame.ts (the scene), PillCharacter.ts (the
+                       pill rig), keyframes.ts (pure keyframe animation: `RigPose`, `IDLE` / `RUN` / `BLINK`,
+                       `CharacterAnimator`), StreetView.ts (backdrop + props as oblique boxes))
 src/server/devtools/   dev-only routes: jsonFiles.ts (`jsonFilesRouter`: a folder of named JSON files + generated
                        index.ts), arenaMaps.ts (`/dev/arena-maps`), carDesigns.ts (`/dev/car-designs`)
 src/server/games/      server side of mini-games that simulate: registry.ts (`MINI_GAMES` id → `ServerMiniGame`
                        factory), types.ts, cars/playerCars.ts (`takeCarInputs`: one input per connection →
                        each player's car; `freeSeat`), car-roquelike/CarRoquelikeSim.ts (authoritative matter
-                       world), car-arena-race/ (CarArenaRaceSim.ts, CpuDriver.ts (CPU cars: `NavGrid` A*, `cpuTarget`)); server/devtools/arenaMaps.ts (dev-only map file route)
+                       world), car-arena-race/ (CarArenaRaceSim.ts, CpuDriver.ts (CPU cars: `NavGrid` A*, `cpuTarget`), CpuStrategy.ts (hard CPUs:
+                       orange or green, `strategyValues`, `winChance`)), pill-street/PillStreetSim.ts (pills + CPU
+                       wanderers); server/devtools/arenaMaps.ts (dev-only map file route)
 src/shared/games/      per-game shared code. cars/ = what every car game shares: constants.ts (car size, top
                        speed, physics step, handling tuning, `DIRT_SPEED_FACTOR`), controls.ts (input →
                        `CarControls`), handling.ts (axle-model tyre forces from the body's design, `driveCar`), world.ts (`CarPhysics`:
@@ -94,13 +100,16 @@ src/shared/games/      per-game shared code. cars/ = what every car game shares:
                        rolls, driving)), car-arena-race/ (arena.ts (`isOnRoad(map, …)`, `stepArena(map, …)`),
                        map.ts (`ArenaMap`, `sanitizeArenaMap`, `snapPiece`), map-piece.ts (`MapPiece`: road
                        pieces + `road` pieces), building.ts (`MapBuilding`, `setBuildingBodies`), maps/ (`<name>.json` + generated
-                       index.ts), maps.ts (`ARENA_MAPS`, `arenaMap`), settings.ts (`{ map }`), spawn.ts,
-                       round.ts (countdown, lives, win timing, `stepArenaRound`), circles.ts (green / orange circle rules))
+                       index.ts), maps.ts (`ARENA_MAPS`, `arenaMap`), settings.ts (`{ map, cpus, goalGround, cpuMix }`),
+                       cpu-mix.ts (CPU levels: `CpuMix`, `cpuLevelsFor`), spawn.ts,
+                       round.ts (countdown, lives, win timing, `stepArenaRound`), circles.ts (green / orange circle rules)),
+                       pill-street/ (constants.ts (field, `DEPTH_SCALE`, walking), projection.ts (`toScreen`,
+                       `groundAt`, `depthOrder`), world.ts (`PillWorld`, `stepPillWorld`, `PROPS`, `spawnPoint`))
 src/server/rooms/MainLobbyRoom.ts   built-in LobbyRoom + player names (join option `name`, `setName` msg)
 src/server/rooms/GameSelectionRoom.ts   the game room (type `my_room`): selection → playing
 src/server/rooms/SandboxRoom.ts   dev-only `sandbox` room (extends GameSelectionRoom)
 src/shared/            code used by BOTH sides: constants, player-name sanitizing, player-colors.ts (`PlayerColors`, default sets, sanitizing), games.ts (`MINI_GAMES`
-                       list: car-roquelike first/default, car-arena-race, then placeholders), game-settings.ts (per-game
+                       list: car-roquelike first/default, car-arena-race, pill-street, then placeholders), game-settings.ts (per-game
                        room settings sanitizers),
                        pure simulation logic
 public/                static assets (served at /, e.g. 'assets/block.png'; fonts/pad-glyphs.otf)
@@ -400,15 +409,28 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   top speed; `isOnRoad(map, x, y)`) and a spawn point. Maps are `shared/games/car-arena-race/maps/<name>.json`
   (made with the map editor dev tool, committed, so they deploy), listed by the generated `maps/index.ts`
   (`MAP_FILES`), sanitized into `ARENA_MAPS` (`maps.ts`); default `crossroads` (two 4000 straights crossing at
-  the origin). The room's settings (`{ map, cpus, goalGround }`, `settings.ts`; missing fields = defaults) pick the map (a name in `ARENA_MAPS`; the editor is
+  the origin). The room's settings (`{ map, cpus, goalGround, cpuMix }`, `settings.ts`; missing fields = defaults) pick the map (a name in `ARENA_MAPS`; the editor is
   one button per map, every change sends the whole settings) and "Fill with CPUs" (`cpus`, default on, a toggle button):
-  every seat no player takes gets a server-side CPU car (`CpuDriver.ts`; car id `cpu:<n>`, named "CPU <n>", not a
-  player; topped up at game start and each new round; a player joining a full game takes a CPU's seat). A CPU heads
-  for the orange circle while in danger, else the green one (`cpuTarget`), along an A* path on a 30 px grid over the
-  screen (`NavGrid`: buildings + clearance are walls, dirt costs 2× road; a circle centered in a wall cell is reached
-through the nearest open cell, `openCellNear`; cells by a wall cost a bit more, so paths keep mid-street; no way there
-at all: to the reachable cell nearest it), replanned every 10 ticks and pulled tight into straight legs
-  (`smoothPath`, line of sight on a 6 px building mask, `clear`); it steers at the furthest point along it in sight
+  every seat no player takes gets a server-side CPU car (`CpuDriver.ts`; car id `cpu:<n>`, named "CPU <n> (<level>)", not a
+  player; topped up at game start and each new round; a player joining a full game takes a CPU's seat). CPU levels
+  (`cpu-mix.ts`): `cpuMix` = proportions `{ easy, medium, hard }` (whole numbers 0..`MAX_CPU_WEIGHT` (8), at least one
+  above 0, a missing level = 0; default 3 / 2 / 1; three number fields in the editor, large / small step 2 / 1, next to
+  what the mix gives 7 CPUs); `cpuLevelsFor(mix, count)` splits the CPUs by largest remainder (easy first), assigned in
+  id order whenever CPUs are topped up (`assignCpuLevels`; `sim.cpuLevel(id)`). A CPU heads for the orange circle while
+  in danger, else the green one (`cpuTarget`); a hard one in danger rethinks every 10 ticks whether skipping the orange
+  circle for the green one (taking the lost life) gives better odds (`CpuStrategy.ts`: every car's seconds to each circle
+  from per-circle Dijkstra fields, `NavGrid.timeField` / `secondsTo`; soft "a before b" chances, `before`; each option's
+  life losses (orange: the last one there, or everyone in danger when a car out of danger reaches the green one first;
+  green: itself for sure, plus everyone still in danger when it gets there) enumerated and valued with `winChance` (lives
+  only: every event costs a uniformly random car a life; reaching the green one also makes it safe from the next danger,
+  `winChanceSafeNext`); it switches only for 1% better odds; `CpuDriver.skipping`). It drives along an A* path on a 30 px
+  grid over the screen (`NavGrid.path`: over (cell, direction) in 16 directions, turning costs `TURN_COST` × (1 − cos
+  turn), from the car's own heading scaled by its speed; buildings + clearance are walls; easy measures by distance (dirt =
+  road, the shortest way), medium / hard by time (dirt 2× road, the fastest way: they keep to roads); a circle centered in
+  a wall cell is reached through the nearest open cell, `openCellNear`; cells by a wall cost a bit more, so paths keep
+  mid-street; no way there at all: to the reachable cell nearest it), replanned every 10 ticks, pulled tight into straight
+  legs that are no slower than the path they cut (`smoothPath`, `legCost` on a 6 px building mask; `clear`), and ended
+  where it comes within 0.6 × the radius of a circle's center (`trimToCircle`); it steers at the furthest point along it in sight
   (lookahead grows with speed) and plans its speed: every corner within 450 allows a speed from its turn and the room
   around it (`cornerSpeed`), and it brakes in time for the slowest. Target behind it: in a tight spot it backs up
   toward it, else turns round forward (its input never falls into the controls' reverse cone by accident). Its input
@@ -451,12 +473,33 @@ at all: to the reachable cell nearest it), replanned every 10 ticks and pulled t
   `CPU_<easy|medium|hard>_…` maps (10; map names may have capitals) are made for the CPU drivers and proven with the CPU
   harness (`scripts/cpu-map-harness.ts`: CPU-only games with the real `CarArenaRaceSim` over seeded rounds; greens reached
   and how fast, the share of endangered cars reaching the orange circle, time spent in stuck recovery / standing, mean
-  speed; per-level bars `HARNESS_THRESHOLDS`; `--hot` / `HARNESS_DUMP` show where cars get stuck). What the CPUs need:
+  speed; per-level bars `HARNESS_THRESHOLDS` (by the map's level; easy CPUs get `EASY_CPU_SLACK` on the stuck bars, times
+  their share; an orange circle a hard CPU skipped is left out of the orange share); per CPU level: rounds won against the
+  fair share, driving on road, lives lost by choice; `--mix E,M,H`, `--levels` (8 CPUs of each level in turn), `--duel`
+  (4 v 4 per pair of levels, and the default mix; one process per map and duel); `--hot` / `HARNESS_DUMP` show where cars get stuck). What the CPUs need:
   a spawn in open ground (8 cars jam if buildings are near it), building corners cut off at 45° (cars hook on square
   ones), ~220 px to U-turn at speed (they don't brake for it: narrow corridors between long walls make them hit),
   few isolated buildings in the middle of the traffic.
-  Tests: `car-arena-race.test.ts`, `car-arena-race-cpu-maps.test.ts` (the `CPU_` maps pass the harness), `car-arena-race-map.test.ts` (piece geometry, `road` pieces, snapping,
+  Tests: `car-arena-race.test.ts`, `car-arena-race-cpu-maps.test.ts` (the `CPU_` maps pass the harness at every CPU level), `car-arena-race-map.test.ts` (piece geometry, `road` pieces, snapping,
   sanitizing, the map route), `car-arena-race-building.test.ts` (buildings: sanitizing, collision, editor resize / pivot).
+- **pill-street** (a 2.5D test bed, no rules or rounds): a top-down 1920 × 1920 matter field (`FIELD_WIDTH` /
+  `FIELD_DEPTH`, +y towards the viewer) drawn through an orthographic oblique projection (`projection.ts`): screen x =
+  field x, screen y = field y × `DEPTH_SCALE` (1080 / 1920) − height, so the whole depth fills the 1080 screen, height
+  is unscaled and everything standing (pills, props) is upright and depth-sorted by its footprint's ground y
+  (`depthOrder`; layers: ground, shadows, standing things, name labels). The strip above `BACK_WALL_Y` (300) is the back
+  wall's facade, not walkable. A pill is a circle footprint (`PILL_RADIUS`, no spin) walking by velocity control (stick =
+  wanted ground velocity, `WALK_SPEED` in every ground direction, so depth covers fewer pixels; `WALK_ACCEL` /
+  `WALK_DECEL`), facing the stick (`facing`, kept below `FACING_MIN_INPUT`); the walls and `PROPS` (crates, a bench, a
+  lamp post: boxes with a height, drawn as a squashed top face + a full-height front face) are static bodies.
+  Server-authoritative (`PillStreetSim`, `state.pills` by player id, `Pill.inX`/`inY` = the last applied input); the
+  client predicts with `predict.sim` like the car games (pose per seat: x, y, facing vector, speed). CPU wanderers
+  (`cpu:<n>`, `Pill.name`) keep at least `MIN_PILLS` (4) on the street (a joining player takes one's seat), colored by
+  seat. `PillCharacter` draws each pill: border = outline and limbs, main = top half (and hands), accent = bottom half
+  (and shoes), two eyes; a side-on rig mirrored to face left, the eyes sliding to the front when it faces the viewer and
+  hidden when it faces away, shoulders / hips spreading apart seen from the front. Animation is keyframed
+  (`keyframes.ts`, no Phaser, tested): `RigPose` numbers per key, eased key to key; idle loops on time, run on distance
+  walked (`RUN_STRIDE`, so the feet keep up), cross-faded by speed (`runWeight`), a blink on its own clock. Y toggles a
+  physics footprint overlay, Back escapes. Tests: `pill-street.test.ts`.
 - **Dev tools** (local only): put `VITE_DEVTOOL=<tool id>` in `.env.local` and restart `npm run dev`; `main.ts`
   starts that tool (`devtools/registry.ts`, lazy) instead of the Lobby. Builds leave them out: `DEV_TOOL` and the
   registry import sit behind `import.meta.env.DEV` (false in builds), and their server routes are only mounted

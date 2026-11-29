@@ -1,8 +1,10 @@
 import { ARENA_MAP_NAMES } from '@shared/games/car-arena-race/maps'
 import { DEFAULT_ARENA_SETTINGS, parseArenaSettings, type CarArenaRaceSettings } from '@shared/games/car-arena-race/settings'
-import { FONT_FAMILY, createHtmlButton } from '@core/ui'
+import { FONT_FAMILY, createHtmlButton, htmlInputStyle } from '@core/ui'
 import type { GoalGround } from '@shared/games/car-arena-race/circles'
-import type { SettingsEditor } from '../settings'
+import { CPU_LEVELS, MAX_CPU_WEIGHT, cpuLevelsFor, type CpuLevel } from '@shared/games/car-arena-race/cpu-mix'
+import { MAX_PLAYERS_PER_ROOM } from '@shared/constants'
+import type { SettingsControl, SettingsEditor } from '../settings'
 
 /** The goal ground check boxes, in order. "None" = dirt: neither road nor building. */
 const GROUND_KINDS: { key: keyof GoalGround, label: string }[] = [
@@ -11,8 +13,20 @@ const GROUND_KINDS: { key: keyof GoalGround, label: string }[] = [
   { key: 'dirt', label: 'None' },
 ]
 
+const LEVEL_LABELS: Record<CpuLevel, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' }
+
+/** Gamepad steps of the CPU mix fields (A / X subtract, Y / B add). */
+const MIX_STEPS = { large: 2, small: 1 }
+
+/** The CPU mix fields: the look of `htmlInputStyle`, the number on the right. */
+const FIELD_STYLE: Partial<CSSStyleDeclaration> = {
+  ...htmlInputStyle, display: 'flex', alignItems: 'center', justifyContent: 'flex-end', userSelect: 'none', width: '90px',
+}
+
 /**
- * car-arena-race's settings: whether CPUs fill the free seats (a toggle button), which ground the
+ * car-arena-race's settings: whether CPUs fill the free seats (a toggle button), the mix of CPU
+ * difficulty levels (a proportion per level, number fields; what that gives with one player next to
+ * them), which ground the
  * goal circles may be placed on (three check boxes, at least one on), and which map is
  * played, one button per map (`ARENA_MAPS`, made with the map editor dev tool); the room's current
  * one is marked. A presses a button. Every change sends the whole settings.
@@ -26,8 +40,40 @@ export function createArenaSettingsEditor(send: (settings: object | null) => voi
   Object.assign(cpuHelp.style, { font: `22px ${FONT_FAMILY}`, color: '#9fb3bb', marginBottom: '16px' })
   element.appendChild(cpuHelp)
   const cpuButton = createHtmlButton('', () => send({ ...current, cpus: !current.cpus }))
-  cpuButton.style.marginBottom = '32px'
+  cpuButton.style.marginBottom = '24px'
   element.appendChild(cpuButton)
+
+  const mixHelp = document.createElement('div')
+  mixHelp.textContent = 'CPU difficulty mix (proportions). Easy: the shortest way to the circles. Medium: the ' +
+    'fastest way (keeps to the road). Hard: the fastest way, and may skip the orange circle to cost the others a life.'
+  Object.assign(mixHelp.style, {
+    font: `22px ${FONT_FAMILY}`, color: '#9fb3bb', marginBottom: '16px', lineHeight: '1.35', maxWidth: '1400px',
+  })
+  element.appendChild(mixHelp)
+  const mixRow = document.createElement('div')
+  Object.assign(mixRow.style, {
+    display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '16px', marginBottom: '32px',
+    font: `24px ${FONT_FAMILY}`, color: '#ffffff',
+  })
+  element.appendChild(mixRow)
+  const mixFields = CPU_LEVELS.map(level => {
+    const label = document.createElement('span')
+    label.textContent = LEVEL_LABELS[level]
+    const field = document.createElement('div')
+    Object.assign(field.style, FIELD_STYLE)
+    mixRow.append(label, field)
+    return { level, field }
+  })
+  const mixExample = document.createElement('span')
+  Object.assign(mixExample.style, { color: '#9fb3bb', marginLeft: '16px' })
+  mixRow.appendChild(mixExample)
+  const stepMix = (level: CpuLevel, delta: number) => {
+    const value = Math.max(0, Math.min(MAX_CPU_WEIGHT, current.cpuMix[level] + delta))
+    const cpuMix = { ...current.cpuMix, [level]: value }
+    // At least one level stays above 0 (the server would ignore all 0 anyway)
+    if (value === current.cpuMix[level] || cpuMix.easy + cpuMix.medium + cpuMix.hard === 0) return
+    send({ ...current, cpuMix })
+  }
 
   const groundHelp = document.createElement('div')
   groundHelp.textContent = 'Goal circles are placed on (at least one):'
@@ -68,11 +114,19 @@ export function createArenaSettingsEditor(send: (settings: object | null) => voi
     update: json => {
       current = parseArenaSettings(json)
       cpuButton.textContent = `Fill with CPUs: ${current.cpus ? 'On' : 'Off'}`
+      for (const { level, field } of mixFields) field.textContent = String(current.cpuMix[level])
+      const cpus = MAX_PLAYERS_PER_ROOM - 1
+      const levels = cpuLevelsFor(current.cpuMix, cpus)
+      mixExample.textContent = `${cpus} CPUs (one player): ` +
+        CPU_LEVELS.map(level => `${levels.filter(l => l === level).length} ${level}`).join(' · ')
       for (const { key, label, button } of groundBoxes) button.textContent = `${current.goalGround[key] ? '☑' : '☐'} ${label}`
       for (const { name, button } of buttons) button.textContent = name === current.map ? `● ${name}` : name
     },
-    controls: () => [
+    controls: (): SettingsControl[] => [
       { key: 'cpus', element: cpuButton },
+      ...mixFields.map(({ level, field }) => ({
+        key: `mix:${level}`, element: field, ...MIX_STEPS, step: (delta: number) => stepMix(level, delta),
+      })),
       ...groundBoxes.map(({ key, button }) => ({ key: `ground:${key}`, element: button })),
       ...buttons.map(({ name, button }) => ({ key: `map:${name}`, element: button })),
     ],
