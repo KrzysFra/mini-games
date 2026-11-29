@@ -131,13 +131,15 @@ export class SettingsPanel {
     const number = control && isNumberControl(control) ? control : undefined
     const center = () => {
       const rect = element.getBoundingClientRect()
-      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, width: rect.width, height: rect.height }
     }
     return {
       key,
       // Measured when moving (screen pixels: the scroll and the CSS scale apply to all alike)
       get x() { return center().x },
       get y() { return center().y },
+      get width() { return center().width },
+      get height() { return center().height },
       setFocused: focused => {
         element.style.outline = focused ? `5px solid ${COLOR_FOCUS_CSS}` : 'none'
         element.style.outlineOffset = '2px'

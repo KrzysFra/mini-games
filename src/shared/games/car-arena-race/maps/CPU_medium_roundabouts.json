@@ -1,0 +1,473 @@
+{
+  "name": "CPU_medium_roundabouts",
+  "spawn": {
+    "x": 0,
+    "y": -30
+  },
+  "pieces": [
+    {
+      "kind": "road",
+      "x": -400,
+      "y": -180,
+      "heading": 1.571,
+      "parts": [
+        {
+          "kind": "corner",
+          "radius": 140,
+          "turn": 3.142,
+          "length": 439.823
+        },
+        {
+          "kind": "corner",
+          "radius": 140,
+          "turn": 3.142,
+          "length": 439.823
+        }
+      ],
+      "lanes": 6,
+      "endLanes": 6
+    },
+    {
+      "kind": "road",
+      "x": 680,
+      "y": -180,
+      "heading": 1.571,
+      "parts": [
+        {
+          "kind": "corner",
+          "radius": 140,
+          "turn": 3.142,
+          "length": 439.823
+        },
+        {
+          "kind": "corner",
+          "radius": 140,
+          "turn": 3.142,
+          "length": 439.823
+        }
+      ],
+      "lanes": 6,
+      "endLanes": 6
+    },
+    {
+      "kind": "road",
+      "x": 140,
+      "y": 250,
+      "heading": 1.571,
+      "parts": [
+        {
+          "kind": "corner",
+          "radius": 140,
+          "turn": 3.142,
+          "length": 439.823
+        },
+        {
+          "kind": "corner",
+          "radius": 140,
+          "turn": 3.142,
+          "length": 439.823
+        }
+      ],
+      "lanes": 6,
+      "endLanes": 6
+    },
+    {
+      "kind": "road",
+      "x": -400,
+      "y": -180,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 400
+        },
+        {
+          "kind": "straight",
+          "length": 400
+        }
+      ],
+      "lanes": 6,
+      "endLanes": 6
+    },
+    {
+      "kind": "road",
+      "x": -430.481,
+      "y": -92.79,
+      "heading": 0.672,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 205.145
+        },
+        {
+          "kind": "straight",
+          "length": 205.145
+        }
+      ],
+      "lanes": 6,
+      "endLanes": 6
+    },
+    {
+      "kind": "road",
+      "x": 430.481,
+      "y": -92.79,
+      "heading": 2.469,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 205.145
+        },
+        {
+          "kind": "straight",
+          "length": 205.145
+        }
+      ],
+      "lanes": 6,
+      "endLanes": 6
+    },
+    {
+      "kind": "road",
+      "x": -680,
+      "y": -180,
+      "heading": 3.142,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 140
+        },
+        {
+          "kind": "straight",
+          "length": 140
+        }
+      ],
+      "lanes": 6,
+      "endLanes": 6
+    },
+    {
+      "kind": "road",
+      "x": 680,
+      "y": -180,
+      "heading": 0,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 140
+        },
+        {
+          "kind": "straight",
+          "length": 140
+        }
+      ],
+      "lanes": 6,
+      "endLanes": 6
+    },
+    {
+      "kind": "road",
+      "x": -540,
+      "y": -320,
+      "heading": -1.571,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 120
+        },
+        {
+          "kind": "straight",
+          "length": 120
+        }
+      ],
+      "lanes": 6,
+      "endLanes": 6
+    },
+    {
+      "kind": "road",
+      "x": 540,
+      "y": -320,
+      "heading": -1.571,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 120
+        },
+        {
+          "kind": "straight",
+          "length": 120
+        }
+      ],
+      "lanes": 6,
+      "endLanes": 6
+    },
+    {
+      "kind": "road",
+      "x": 0,
+      "y": 390,
+      "heading": 1.571,
+      "parts": [
+        {
+          "kind": "straight",
+          "length": 85
+        },
+        {
+          "kind": "straight",
+          "length": 85
+        }
+      ],
+      "lanes": 6,
+      "endLanes": 6
+    }
+  ],
+  "buildings": [
+    {
+      "x": -220,
+      "y": -420,
+      "width": 220,
+      "height": 140,
+      "angle": 0
+    },
+    {
+      "x": -220,
+      "y": -420,
+      "width": 160,
+      "height": 200,
+      "angle": 0
+    },
+    {
+      "x": -300,
+      "y": -490,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.785
+    },
+    {
+      "x": -140,
+      "y": -490,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.785
+    },
+    {
+      "x": -140,
+      "y": -350,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.785
+    },
+    {
+      "x": -300,
+      "y": -350,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.785
+    },
+    {
+      "x": 220,
+      "y": -420,
+      "width": 220,
+      "height": 140,
+      "angle": 0
+    },
+    {
+      "x": 220,
+      "y": -420,
+      "width": 160,
+      "height": 200,
+      "angle": 0
+    },
+    {
+      "x": 140,
+      "y": -490,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.785
+    },
+    {
+      "x": 300,
+      "y": -490,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.785
+    },
+    {
+      "x": 300,
+      "y": -350,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.785
+    },
+    {
+      "x": 140,
+      "y": -350,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.785
+    },
+    {
+      "x": -600,
+      "y": 260,
+      "width": 220,
+      "height": 80,
+      "angle": 0.672
+    },
+    {
+      "x": -600,
+      "y": 260,
+      "width": 160,
+      "height": 140,
+      "angle": 0.672
+    },
+    {
+      "x": -637.665,
+      "y": 178.875,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 1.458
+    },
+    {
+      "x": -512.501,
+      "y": 278.543,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 1.458
+    },
+    {
+      "x": -562.335,
+      "y": 341.125,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 1.458
+    },
+    {
+      "x": -687.499,
+      "y": 241.457,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 1.458
+    },
+    {
+      "x": 600,
+      "y": 260,
+      "width": 220,
+      "height": 80,
+      "angle": -0.672
+    },
+    {
+      "x": 600,
+      "y": 260,
+      "width": 160,
+      "height": 140,
+      "angle": -0.672
+    },
+    {
+      "x": 512.501,
+      "y": 278.543,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.113
+    },
+    {
+      "x": 637.665,
+      "y": 178.875,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.113
+    },
+    {
+      "x": 687.499,
+      "y": 241.457,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.113
+    },
+    {
+      "x": 562.335,
+      "y": 341.125,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.113
+    },
+    {
+      "x": -820,
+      "y": 120,
+      "width": 140,
+      "height": 100,
+      "angle": 0
+    },
+    {
+      "x": -820,
+      "y": 120,
+      "width": 80,
+      "height": 160,
+      "angle": 0
+    },
+    {
+      "x": -860,
+      "y": 70,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.785
+    },
+    {
+      "x": -780,
+      "y": 70,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.785
+    },
+    {
+      "x": -780,
+      "y": 170,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.785
+    },
+    {
+      "x": -860,
+      "y": 170,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.785
+    },
+    {
+      "x": 820,
+      "y": 120,
+      "width": 140,
+      "height": 100,
+      "angle": 0
+    },
+    {
+      "x": 820,
+      "y": 120,
+      "width": 80,
+      "height": 160,
+      "angle": 0
+    },
+    {
+      "x": 780,
+      "y": 70,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.785
+    },
+    {
+      "x": 860,
+      "y": 70,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.785
+    },
+    {
+      "x": 860,
+      "y": 170,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.785
+    },
+    {
+      "x": 780,
+      "y": 170,
+      "width": 42.426,
+      "height": 42.426,
+      "angle": 0.785
+    }
+  ]
+}

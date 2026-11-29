@@ -22,7 +22,7 @@ import {
 import { writeCar } from "../src/shared/games/cars/world.js";
 import {
   lanePoint, MAX_OBSTACLES, OBSTACLE_KINDS, OBSTACLE_CHANCE, OBSTACLE_KEEP_GAP, OBSTACLE_SEGMENT,
-  obstacleWeight, obstacleWeightSteps, rollObstacle, type ObstacleKind,
+  obstacleWeight, obstacleWeightSteps, rollObstacle, type ObstacleKind, type ObstacleWeights,
 } from "../src/shared/games/car-roquelike/obstacles.js";
 import { TICK_RATE } from "../src/shared/constants.js";
 
@@ -554,8 +554,9 @@ describe("car-roquelike physics", () => {
      * A round with no players, from the end of the countdown: the server's order each tick (road,
      * spawn, step). `onTick` sees the world after each tick.
      */
-    const runObstacles = (seed: number, ticks: number, onTick: (world: CarWorld, tick: number) => void) => {
+    const runObstacles = (seed: number, ticks: number, onTick: (world: CarWorld, tick: number) => void, weights?: ObstacleWeights) => {
       const world = createCarWorld(buildRoad(seed));
+      if (weights) world.obstacleWeights = obstacleWeightSteps(weights);
       for (let tick = COUNTDOWN_TICKS; tick < COUNTDOWN_TICKS + ticks; tick++) {
         const frontS = destructionFrontS(tick);
         maintainRoad(world, frontS);
@@ -615,7 +616,8 @@ describe("car-roquelike physics", () => {
           if (Math.hypot(x - at.x, y - at.y) < CAR_WIDTH) inLane++;
         }
         reds = Math.max(reds, [...world.obstacles.values()].filter(o => o.kind === "red").length);
-      });
+      // (The default table only brings red ones in far down the road)
+      }, [[0, { red: 1 }]]);
       assert.ok(reds > 0, "some red ones");
       // (A brown one that swerves too late may knock one about now and then)
       assert.ok(wrongWay > checked * 0.95, `the wrong way at its speed: ${wrongWay} of ${checked}`);

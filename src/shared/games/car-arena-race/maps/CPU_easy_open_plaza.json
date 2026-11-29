@@ -1,0 +1,117 @@
+{
+  "name": "CPU_easy_open_plaza",
+  "spawn": {
+    "x": 0,
+    "y": 0
+  },
+  "pieces": [
+    {
+      "kind": "straight",
+      "x": -540,
+      "y": -380,
+      "heading": 0,
+      "length": 1080
+    },
+    {
+      "kind": "corner",
+      "x": 540,
+      "y": -380,
+      "heading": 0,
+      "radius": 220,
+      "turn": 1.571,
+      "length": 345.575
+    },
+    {
+      "kind": "straight",
+      "x": 760,
+      "y": -160,
+      "heading": 1.571,
+      "length": 320
+    },
+    {
+      "kind": "corner",
+      "x": 760,
+      "y": 160,
+      "heading": 1.571,
+      "radius": 220,
+      "turn": 1.571,
+      "length": 345.575
+    },
+    {
+      "kind": "straight",
+      "x": 540,
+      "y": 380,
+      "heading": 3.142,
+      "length": 1080
+    },
+    {
+      "kind": "corner",
+      "x": -540,
+      "y": 380,
+      "heading": 3.142,
+      "radius": 220,
+      "turn": 1.571,
+      "length": 345.575
+    },
+    {
+      "kind": "straight",
+      "x": -760,
+      "y": 160,
+      "heading": 4.712,
+      "length": 320
+    },
+    {
+      "kind": "corner",
+      "x": -760,
+      "y": -160,
+      "heading": 4.712,
+      "radius": 220,
+      "turn": 1.571,
+      "length": 345.575
+    },
+    {
+      "kind": "straight",
+      "x": -760,
+      "y": 0,
+      "heading": 0,
+      "length": 1520
+    },
+    {
+      "kind": "straight",
+      "x": 0,
+      "y": -380,
+      "heading": 1.571,
+      "length": 760
+    }
+  ],
+  "buildings": [
+    {
+      "x": -860,
+      "y": -470,
+      "width": 120,
+      "height": 60,
+      "angle": -0.524
+    },
+    {
+      "x": 860,
+      "y": -470,
+      "width": 120,
+      "height": 60,
+      "angle": 0.524
+    },
+    {
+      "x": -860,
+      "y": 470,
+      "width": 120,
+      "height": 60,
+      "angle": 0.524
+    },
+    {
+      "x": 860,
+      "y": 470,
+      "width": 120,
+      "height": 60,
+      "angle": -0.524
+    }
+  ]
+}

@@ -9,6 +9,9 @@ export interface NavItem {
   /** Center in layout coordinates (any scale; for scrolled lists: unscrolled), for spatial movement (`navTarget`). */
   x: number
   y: number
+  /** Size in the same coordinates (optional): items overlapping the current one across a move are preferred (`navTarget`). */
+  width?: number
+  height?: number
   setFocused(focused: boolean): void
   /** A on the highlighted item; `pad` = the gamepad that pressed it. */
   activate?(pad: Input.Gamepad.Gamepad): void

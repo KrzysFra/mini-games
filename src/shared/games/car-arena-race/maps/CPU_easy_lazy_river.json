@@ -1,0 +1,214 @@
+{
+  "name": "CPU_easy_lazy_river",
+  "spawn": {
+    "x": 0,
+    "y": 0
+  },
+  "pieces": [
+    {
+      "kind": "corner",
+      "x": -1250,
+      "y": -330,
+      "heading": -0.436,
+      "radius": 600,
+      "turn": 0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": -742.858,
+      "y": -330,
+      "heading": 0.436,
+      "radius": 600,
+      "turn": -0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": -235.716,
+      "y": -330,
+      "heading": -0.436,
+      "radius": 600,
+      "turn": 0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": 271.426,
+      "y": -330,
+      "heading": 0.436,
+      "radius": 600,
+      "turn": -0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": 778.568,
+      "y": -330,
+      "heading": -0.436,
+      "radius": 600,
+      "turn": 0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": -1250,
+      "y": 0,
+      "heading": 0.436,
+      "radius": 600,
+      "turn": -0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": -742.858,
+      "y": 0,
+      "heading": -0.436,
+      "radius": 600,
+      "turn": 0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": -235.716,
+      "y": 0,
+      "heading": 0.436,
+      "radius": 600,
+      "turn": -0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": 271.426,
+      "y": 0,
+      "heading": -0.436,
+      "radius": 600,
+      "turn": 0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": 778.568,
+      "y": 0,
+      "heading": 0.436,
+      "radius": 600,
+      "turn": -0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": -1250,
+      "y": 330,
+      "heading": -0.436,
+      "radius": 600,
+      "turn": 0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": -742.858,
+      "y": 330,
+      "heading": 0.436,
+      "radius": 600,
+      "turn": -0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": -235.716,
+      "y": 330,
+      "heading": -0.436,
+      "radius": 600,
+      "turn": 0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": 271.426,
+      "y": 330,
+      "heading": 0.436,
+      "radius": 600,
+      "turn": -0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": 778.568,
+      "y": 330,
+      "heading": -0.436,
+      "radius": 600,
+      "turn": 0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": -560,
+      "y": -800,
+      "heading": 1.134,
+      "radius": 600,
+      "turn": 0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": -560,
+      "y": -292.858,
+      "heading": 2.007,
+      "radius": 600,
+      "turn": -0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": -560,
+      "y": 214.284,
+      "heading": 1.134,
+      "radius": 600,
+      "turn": 0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": 560,
+      "y": -800,
+      "heading": 2.007,
+      "radius": 600,
+      "turn": -0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": 560,
+      "y": -292.858,
+      "heading": 1.134,
+      "radius": 600,
+      "turn": 0.873,
+      "length": 523.599
+    },
+    {
+      "kind": "corner",
+      "x": 560,
+      "y": 214.284,
+      "heading": 2.007,
+      "radius": 600,
+      "turn": -0.873,
+      "length": 523.599
+    }
+  ],
+  "buildings": [
+    {
+      "x": -860,
+      "y": -165,
+      "width": 90,
+      "height": 50,
+      "angle": 0
+    },
+    {
+      "x": 860,
+      "y": 165,
+      "width": 90,
+      "height": 50,
+      "angle": 0
+    }
+  ]
+}

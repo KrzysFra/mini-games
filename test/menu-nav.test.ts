@@ -29,6 +29,17 @@ describe("menu navigation (navTarget)", () => {
     assert.strictEqual(navTarget(items, items[1], 0, -1), undefined);
   });
 
+  it("sized items: right goes along the row of wrapped buttons, not to a nearer-centered one below", () => {
+    // Row 1: a wide button then a wide one; row 2: a narrow one under the first's right half
+    const box = (x: number, y: number, width: number): NavPoint => ({ x, y, width, height: 50 });
+    const items = [box(150, 25, 300), box(472, 25, 320), box(260, 87, 120), box(500, 87, 300)];
+    assert.strictEqual(navTarget(items, items[0], 1, 0), items[1], "the row's next button");
+    assert.strictEqual(navTarget(items, items[1], -1, 0), items[0]);
+    assert.strictEqual(navTarget(items, items[0], 0, 1), items[2], "down: the one below");
+    assert.strictEqual(navTarget(items, items[2], 1, 0), items[3]);
+    assert.strictEqual(navTarget(items, items[3], 0, -1), items[1], "up: the one overlapping it");
+  });
+
   it("prefers the item in line over a nearer one off to the side", () => {
     const items = [at(0, 0), at(80, 50), at(0, 100)];
     assert.strictEqual(navTarget(items, items[0], 0, 1), items[2]);

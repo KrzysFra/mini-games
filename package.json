@@ -15,7 +15,8 @@
     "test": "mocha -r tsx test/**.test.ts --exit --timeout 15000",
     "dev": "vite",
     "build:client": "vite build --mode client",
-    "build:glyphs": "tsx scripts/build-pad-glyphs.ts"
+    "build:glyphs": "tsx scripts/build-pad-glyphs.ts",
+    "cpu-maps": "tsx scripts/cpu-map-harness.ts CPU_ --seeds 8 --minutes 4"
   },
   "author": "",
   "license": "UNLICENSED",

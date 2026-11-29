@@ -122,10 +122,10 @@ export class EditorPanel {
     title.style.font = `bold 26px ${FONT_FAMILY}`
 
     this.nameInput = document.createElement('input')
-    this.nameInput.placeholder = 'map name (a-z 0-9 - _)'
+    this.nameInput.placeholder = 'map name (a-z A-Z 0-9 - _)'
     Object.assign(this.nameInput.style, htmlInputStyle, { width: '100%', height: '40px', font: `20px ${FONT_FAMILY}` })
     this.nameInput.addEventListener('input', () => {
-      this.nameInput.value = this.nameInput.value.toLowerCase().replace(/[^a-z0-9_-]/g, '')
+      this.nameInput.value = this.nameInput.value.replace(/[^a-zA-Z0-9_-]/g, '')
     })
 
     this.mapSelect = document.createElement('select')

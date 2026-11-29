@@ -22,6 +22,9 @@ import { setBuildingBodies } from "../src/shared/games/car-arena-race/building.j
 import { createCarPhysics, placeCar } from "../src/shared/games/cars/world.js";
 import { PHYSICS_STEP_MS, PHYSICS_SUBSTEPS } from "../src/shared/games/cars/constants.js";
 
+/** The spawn point of the map the rooms play (the default one). */
+const spawn = arenaMap(undefined).spawn;
+
 /** The room's running car-arena-race simulation. */
 const simOf = (room: Room) => (room as unknown as { activeGame: CarArenaRaceSim }).activeGame;
 
@@ -37,9 +40,9 @@ const seededRandom = (seed: number) => () => {
 
 describe("car-arena-race", () => {
   describe("arena", () => {
-    it("plays the crossroads map by default: a crossing at the origin, dirt elsewhere", () => {
-      const map = arenaMap(undefined);
-      assert.strictEqual(map.name, DEFAULT_ARENA_MAP);
+    it("has a crossroads map: a crossing at the origin, dirt elsewhere", () => {
+      assert.strictEqual(arenaMap(undefined).name, DEFAULT_ARENA_MAP);
+      const map = arenaMap("crossroads");
       assert.deepStrictEqual(map.spawn, { x: 0, y: 0 });
       const half = ROAD_WIDTH / 2;
       assert.ok(isOnRoad(map, 0, 0), "the crossing");
@@ -314,7 +317,7 @@ describe("car-arena-race", () => {
       assert.ok(cars.every(car => car), "one car per player");
       assert.strictEqual(new Set(cars.map(car => car.seat)).size, 3, "distinct seats");
       for (const car of cars) {
-        assert.ok(Math.abs(Math.hypot(car.x, car.y) - SPAWN_RADIUS) < 1e-3, `on the circle (${car.x}, ${car.y})`);
+        assert.ok(Math.abs(Math.hypot(car.x - spawn.x, car.y - spawn.y) - SPAWN_RADIUS) < 1e-3, `on the circle (${car.x}, ${car.y})`);
       }
     });
 
@@ -393,7 +396,7 @@ describe("car-arena-race", () => {
         const car = room.state.cars.get(id);
         assert.strictEqual(car.eliminated, false);
         assert.strictEqual(car.lives, START_LIVES);
-        assert.ok(Math.abs(Math.hypot(car.x, car.y) - SPAWN_RADIUS) < 1e-3, "back on the spawn circle");
+        assert.ok(Math.abs(Math.hypot(car.x - spawn.x, car.y - spawn.y) - SPAWN_RADIUS) < 1e-3, "back on the spawn circle");
       }
     });
 

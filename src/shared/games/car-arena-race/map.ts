@@ -20,9 +20,9 @@ export interface ArenaMap {
   buildings?: MapBuilding[];
 }
 
-/** Map names: lowercase letters, digits, `-` and `_` (they're file names too). */
+/** Map names: letters, digits, `-` and `_` (they're file names too; `CPU_` maps are CPU-tested, see scripts/cpu-map-harness.ts). */
 export const isMapName = (name: unknown): name is string =>
-  typeof name === "string" && /^[a-z0-9_-]{1,40}$/.test(name);
+  typeof name === "string" && /^[a-zA-Z0-9_-]{1,40}$/.test(name);
 
 /** Most pieces in a map. */
 export const MAX_MAP_PIECES = 200;

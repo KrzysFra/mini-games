@@ -1,0 +1,110 @@
+{
+  "name": "CPU_easy_speedway",
+  "spawn": {
+    "x": 0,
+    "y": 0
+  },
+  "pieces": [
+    {
+      "kind": "straight",
+      "x": -480,
+      "y": -380,
+      "heading": 0,
+      "length": 960
+    },
+    {
+      "kind": "corner",
+      "x": 480,
+      "y": -380,
+      "heading": 0,
+      "radius": 380,
+      "turn": 1.571,
+      "length": 596.903
+    },
+    {
+      "kind": "straight",
+      "x": 860,
+      "y": 0,
+      "heading": 1.571,
+      "length": 0
+    },
+    {
+      "kind": "corner",
+      "x": 860,
+      "y": 0,
+      "heading": 1.571,
+      "radius": 380,
+      "turn": 1.571,
+      "length": 596.903
+    },
+    {
+      "kind": "straight",
+      "x": 480,
+      "y": 380,
+      "heading": 3.142,
+      "length": 960
+    },
+    {
+      "kind": "corner",
+      "x": -480,
+      "y": 380,
+      "heading": 3.142,
+      "radius": 380,
+      "turn": 1.571,
+      "length": 596.903
+    },
+    {
+      "kind": "straight",
+      "x": -860,
+      "y": 0,
+      "heading": 4.712,
+      "length": 0
+    },
+    {
+      "kind": "corner",
+      "x": -860,
+      "y": 0,
+      "heading": 4.712,
+      "radius": 380,
+      "turn": 1.571,
+      "length": 596.903
+    },
+    {
+      "kind": "straight",
+      "x": -860,
+      "y": 0,
+      "heading": 0,
+      "length": 1720
+    }
+  ],
+  "buildings": [
+    {
+      "x": -880,
+      "y": -480,
+      "width": 120,
+      "height": 60,
+      "angle": -0.698
+    },
+    {
+      "x": 880,
+      "y": -480,
+      "width": 120,
+      "height": 60,
+      "angle": 0.698
+    },
+    {
+      "x": -880,
+      "y": 480,
+      "width": 120,
+      "height": 60,
+      "angle": 0.698
+    },
+    {
+      "x": 880,
+      "y": 480,
+      "width": 120,
+      "height": 60,
+      "angle": -0.698
+    }
+  ]
+}

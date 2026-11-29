@@ -29,8 +29,8 @@ describe("lobby", () => {
     await lobby.waitForNextMessage();
     assert.strictEqual(lobby.names.get(lobbyClient.sessionId), "Alice Cooper");
 
-    // Too short: ignored
-    lobbyClient.send("setName", "Al");
+    // Blank (too short once trimmed): ignored
+    lobbyClient.send("setName", "   ");
     await lobby.waitForNextMessage();
     assert.strictEqual(lobby.names.get(lobbyClient.sessionId), "Alice Cooper");
   });
@@ -51,6 +51,6 @@ describe("lobby", () => {
 
   it("rejects joining a game room without a valid name", async () => {
     const room = await colyseus.createRoom("my_room", {});
-    await assert.rejects(colyseus.connectTo(room, { name: "Al" }));
+    await assert.rejects(colyseus.connectTo(room, { name: "   " }));
   });
 });

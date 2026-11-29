@@ -9,11 +9,15 @@
  *   or nearly standing still, and the mean speed;
  * - rounds: how many end with a winner.
  *
+ * Every map passes or fails its level's bar (`HARNESS_THRESHOLDS`, `levelOf`). Seeded: a run always gives the same numbers.
+ *
  * Usage: `npx tsx scripts/cpu-map-harness.ts [map-name-prefix…] [--seeds N] [--minutes M] [--hot]`
- * (no names: every map). `--hot` also prints where recovery happens most (60 px cells).
- * Used by `test/car-arena-race-cpu-maps.test.ts` (`runHarness`, `HARNESS_THRESHOLDS`).
+ * (no names: every map; `npm run cpu-maps` = the CPU_ maps, 8 seeds × 4 min). `--hot` also prints where
+ * recovery happens most (20 px cells), and with `HARNESS_DUMP=<dir>` writes them to `<dir>/<map>.hot.json`.
+ * Used by `test/car-arena-race-cpu-maps.test.ts` (`runHarness`, `failures`).
  */
 import type { InputAPI, StepContext } from "colyseus";
+import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { CarArenaRaceSim } from "../src/server/games/car-arena-race/CarArenaRaceSim.js";
 import type { CpuDriver } from "../src/server/games/car-arena-race/CpuDriver.js";
@@ -28,23 +32,22 @@ export const GREEN_TIMEOUT_S = 25;
 /** Below this speed (px per physics step) a driving car counts as standing. */
 const SLOW_SPEED = 0.3;
 
-/** What a map must reach to pass (CPU_ maps). */
+/**
+ * What a CPU_ map must reach to pass, by level (its name: `CPU_<level>_…`). The existing maps' numbers
+ * for comparison (3 seeds × 3 min): the worst ones never reach a green (round2), time out on 12% of them
+ * (minotaur) or spend 12–18% of the time recovering from being stuck (round2, carcassonne, munich-altstadt);
+ * the middle of the pack recovers ~4% of the time and stands still ~6%. Every level must beat that.
+ */
 export const HARNESS_THRESHOLDS = {
-  /** Green circles reached per minute of match, at least. */
-  greensPerMinute: 6,
-  /** Mean time to reach a green circle (s), at most. */
-  meanGreenS: 7,
-  /** Share of greens that time out, at most. */
-  greenTimeoutShare: 0.02,
-  /** Share of endangered cars (all but the last) that reach the orange circle, at least. */
-  orangeShare: 0.8,
-  /** Mean time for them to reach it (s), at most. */
-  meanOrangeS: 6,
-  /** Share of driving ticks in stuck recovery, at most. */
-  recoveryShare: 0.03,
-  /** Share of driving ticks standing still (outside the countdown), at most. */
-  slowShare: 0.06,
+  easy: { greensPerMinute: 10, meanGreenS: 5, greenTimeoutShare: 0, orangeShare: 0.8, meanOrangeS: 2.5, recoveryShare: 0.01, slowShare: 0.02, meanSpeed: 3.3 },
+  medium: { greensPerMinute: 9, meanGreenS: 5.5, greenTimeoutShare: 0.005, orangeShare: 0.75, meanOrangeS: 3, recoveryShare: 0.02, slowShare: 0.04, meanSpeed: 2.8 },
+  hard: { greensPerMinute: 8, meanGreenS: 6, greenTimeoutShare: 0.005, orangeShare: 0.75, meanOrangeS: 3, recoveryShare: 0.03, slowShare: 0.05, meanSpeed: 2.4 },
 };
+export type HarnessLevel = keyof typeof HARNESS_THRESHOLDS;
+
+/** A map's level from its name (`CPU_<level>_…`; anything else is held to the hard bar). */
+export const levelOf = (map: string): HarnessLevel =>
+  (["easy", "medium", "hard"] as const).find(level => map.startsWith(`CPU_${level}_`)) ?? "hard";
 
 const seededRandom = (seed: number) => () => {
   seed = (seed + 0x6d2b79f5) | 0;
@@ -165,7 +168,7 @@ export function runHarness(map: string, seeds: number, minutes: number): Harness
         if (speed < SLOW_SPEED) result.slowTicks++;
         if (driver.backOutTicks > 0 || driver.unstickTicks > 0) {
           result.recoveryTicks++;
-          const key = `${Math.round(body.position.x / 60) * 60},${Math.round(body.position.y / 60) * 60}`;
+          const key = `${Math.round(body.position.x / 20) * 20},${Math.round(body.position.y / 20) * 20}`;
           result.hot.set(key, (result.hot.get(key) ?? 0) + 1);
         }
       }
@@ -206,8 +209,8 @@ export function summarize(r: HarnessResult): HarnessSummary {
 }
 
 /** The thresholds a summary fails (empty: passes). */
-export function failures(s: HarnessSummary): string[] {
-  const t = HARNESS_THRESHOLDS;
+export function failures(s: HarnessSummary, level: HarnessLevel): string[] {
+  const t = HARNESS_THRESHOLDS[level];
   const out: string[] = [];
   if (!(s.greensPerMinute >= t.greensPerMinute)) out.push(`greens/min ${s.greensPerMinute.toFixed(1)} < ${t.greensPerMinute}`);
   if (!(s.meanGreenS <= t.meanGreenS)) out.push(`mean green ${s.meanGreenS.toFixed(1)}s > ${t.meanGreenS}`);
@@ -216,6 +219,7 @@ export function failures(s: HarnessSummary): string[] {
   if (!(s.meanOrangeS <= t.meanOrangeS)) out.push(`mean orange ${s.meanOrangeS.toFixed(1)}s > ${t.meanOrangeS}`);
   if (!(s.recoveryShare <= t.recoveryShare)) out.push(`recovery ${(100 * s.recoveryShare).toFixed(1)}% > ${100 * t.recoveryShare}%`);
   if (!(s.slowShare <= t.slowShare)) out.push(`slow ${(100 * s.slowShare).toFixed(1)}% > ${100 * t.slowShare}%`);
+  if (!(s.meanSpeed >= t.meanSpeed)) out.push(`speed ${s.meanSpeed.toFixed(2)} < ${t.meanSpeed}`);
   return out;
 }
 
@@ -228,7 +232,7 @@ export const formatSummary = (map: string, s: HarnessSummary): string => [
   `recov ${(100 * s.recoveryShare).toFixed(1).padStart(4)}%`,
   `slow ${(100 * s.slowShare).toFixed(1).padStart(4)}%`,
   `speed ${s.meanSpeed.toFixed(2)}`,
-  `wins ${s.wins}/${s.rounds}`,
+  `rounds won ${s.wins}`,
 ].join("  ");
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -249,12 +253,13 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   for (const map of maps) {
     const result = runHarness(map, seeds, minutes);
     const summary = summarize(result);
-    const fails = failures(summary);
+    const fails = failures(summary, levelOf(map));
     if (fails.length) failed++;
     console.log(`${formatSummary(map, summary)}  ${fails.length ? "FAIL: " + fails.join("; ") : "ok"}`);
     if (hot) {
       const top = [...result.hot].sort((a, b) => b[1] - a[1]).slice(0, 8);
       if (top.length) console.log("    recovery hot spots:", top.map(([k, v]) => `(${k})×${v}`).join(" "));
+      if (process.env.HARNESS_DUMP) writeFileSync(`${process.env.HARNESS_DUMP}/${map}.hot.json`, JSON.stringify([...result.hot]));
     }
   }
   console.log(`${maps.length - failed}/${maps.length} pass`);

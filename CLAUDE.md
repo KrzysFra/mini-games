@@ -16,6 +16,7 @@ Browser-based multiplayer mini-games collection. Early development stage.
 - `npm run build` — builds `dist/client` and `dist/server`
 - `npm run loadtest` — `@colyseus/loadtest` with `loadtest/example.ts`
 - `npm run build:glyphs` — regenerates `public/fonts/pad-glyphs.otf` (committed) from `scripts/build-pad-glyphs.ts`
+- `npm run cpu-maps` — the CPU harness (`scripts/cpu-map-harness.ts`) on the `CPU_` car-arena-race maps (see car-arena-race in Notes)
 - Dev-only routes: `/playground`, `/monitor`, `/dev/arena-maps` (disabled when `NODE_ENV=production`)
 
 ## Structure
@@ -201,7 +202,9 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
 - **Menu navigation** (`core/menu-nav.ts`): the Lobby makes a `MenuNav` and give it
   `NavItem`s (key, layout center, `setFocused`, optional `activate(pad)` / `button(index, pad)` (other buttons) / `horizontal(dir)` / `onFocus`),
   again whenever they're rebuilt (the highlight stays on the same key). The pads it accepts (Lobby: only
-  Gamepad 1 = slot 0) move one shared highlight with D-pad / left stick to the nearest item that way (held = repeats), A activates; hidden until a pad is first used
+  Gamepad 1 = slot 0) move one shared highlight with D-pad / left stick to the nearest item that way (held = repeats; items with an
+  optional `width` / `height` are compared by edges, and one overlapping the current item across the move, i.e. same row /
+  column, always wins: the settings panel passes its elements' sizes, for wrapped rows of different-width buttons), A activates; hidden until a pad is first used
   (`revealed` option: shown from the start). `enabled = false` pauses a nav while another is on top; `destroy()` ends one early.
   Lobby: the name input, Create room, Retry, each room's Join (focusing a row scrolls it into view; Create / Join
   enter with the slot of the pad whose A pressed it, i.e. slot 0). A on the name input opens `core/text-keyboard.ts`
@@ -443,8 +446,16 @@ at all: to the reachable cell nearest it), replanned every 10 ticks and pulled t
   `height` (`MIN_BUILDING_SIZE`..`MAX_BUILDING_SIZE`) and `angle`; static matter rectangles cars bounce off and can't
   move, put in the car world by `setBuildingBodies` (server sim at game start, the client's prediction world once it
   has the map, the editor's test car whenever they change); drawn by `ArenaGroundView` over the road: red with a black
-  outline. They don't change the road / dirt top speed.
-  Tests: `car-arena-race.test.ts`, `car-arena-race-map.test.ts` (piece geometry, `road` pieces, snapping,
+  outline (all outlines first, then all fills: overlapping buildings read as one shape, e.g. a block with its corners cut
+  off). They don't change the road / dirt top speed.
+  `CPU_<easy|medium|hard>_…` maps (10; map names may have capitals) are made for the CPU drivers and proven with the CPU
+  harness (`scripts/cpu-map-harness.ts`: CPU-only games with the real `CarArenaRaceSim` over seeded rounds; greens reached
+  and how fast, the share of endangered cars reaching the orange circle, time spent in stuck recovery / standing, mean
+  speed; per-level bars `HARNESS_THRESHOLDS`; `--hot` / `HARNESS_DUMP` show where cars get stuck). What the CPUs need:
+  a spawn in open ground (8 cars jam if buildings are near it), building corners cut off at 45° (cars hook on square
+  ones), ~220 px to U-turn at speed (they don't brake for it: narrow corridors between long walls make them hit),
+  few isolated buildings in the middle of the traffic.
+  Tests: `car-arena-race.test.ts`, `car-arena-race-cpu-maps.test.ts` (the `CPU_` maps pass the harness), `car-arena-race-map.test.ts` (piece geometry, `road` pieces, snapping,
   sanitizing, the map route), `car-arena-race-building.test.ts` (buildings: sanitizing, collision, editor resize / pivot).
 - **Dev tools** (local only): put `VITE_DEVTOOL=<tool id>` in `.env.local` and restart `npm run dev`; `main.ts`
   starts that tool (`devtools/registry.ts`, lazy) instead of the Lobby. Builds leave them out: `DEV_TOOL` and the

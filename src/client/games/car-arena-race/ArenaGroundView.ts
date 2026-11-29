@@ -48,11 +48,13 @@ export class ArenaGroundView {
     this.asphalt.clear()
     this.markings.clear()
     this.buildings.clear()
-    for (const building of buildings) {
-      const corners = buildingCorners(building).map(({ x, y }) => new PMath.Vector2(x, y))
-      this.buildings.fillStyle(COLOR_BUILDING).fillPoints(corners, true)
-        .lineStyle(BUILDING_OUTLINE_WIDTH, COLOR_BUILDING_OUTLINE).strokePoints(corners, true, true)
-    }
+    // Every outline first (twice as wide: the fills cover its inner half), then every fill, so
+    // overlapping buildings read as one shape with one outline (e.g. a block with cut-off corners)
+    const outlines = buildings.map(building => buildingCorners(building).map(({ x, y }) => new PMath.Vector2(x, y)))
+    this.buildings.lineStyle(2 * BUILDING_OUTLINE_WIDTH, COLOR_BUILDING_OUTLINE)
+    for (const corners of outlines) this.buildings.strokePoints(corners, true, true)
+    this.buildings.fillStyle(COLOR_BUILDING)
+    for (const corners of outlines) this.buildings.fillPoints(corners, true)
     for (const piece of pieces) {
       mapPieceShapes(piece).forEach((shape, part) => drawRoadAsphalt(this.asphalt, shape, partOptions(piece, part)))
     }
