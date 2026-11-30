@@ -33,7 +33,7 @@ describe("car editor drags", () => {
   it("drags an axle, its steering handle and its power arrow", () => {
     close(moveAxle(design, 1, -7.7, false).axles[1].x, -7.5, "snapped");
     close(moveAxle(design, 1, -70, false).axles[1].x, -9, "inside the body");
-    const wheel = { x: design.axles[0].x, y: design.width / 2 };
+    const wheel = { x: design.axles[0].x, y: 0 };
     const steered = steerAxleToward(design, 0, { x: wheel.x + 10, y: wheel.y + 10 }, false);
     close(steered.axles[0].steerAngle, Math.PI / 4, "toward the handle");
     assert.ok(steerAxleToward(design, 0, { x: wheel.x + 10, y: wheel.y - 3 }, false).axles[0].steerAngle < 0, "counter-steering");

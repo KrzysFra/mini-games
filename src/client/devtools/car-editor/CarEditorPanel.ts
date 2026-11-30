@@ -1,8 +1,9 @@
 import { FONT_FAMILY, htmlInputStyle } from '@core/ui'
 import type { PlayerColors } from '@shared/player-colors'
+import { button, heading, row, TestCarsPanel, type TestCarsPanelActions } from './TestCarsPanel'
 
-/** The design view's two editing modes. */
-export type EditMode = 'physics' | 'shapes'
+/** The editor's modes: the design view's two, and the test drive's waypoint test cars. */
+export type EditMode = 'physics' | 'shapes' | 'testCars'
 
 /** A number field: its key (`CarEditor.fieldValue` / `setField`), label and scrub / arrow step. */
 export interface NumberField {
@@ -23,6 +24,7 @@ export interface CarEditorPanelActions {
   beginEdit(): void
   setPreviewColors(colors: PlayerColors): void
   setTestMap(name: string): void
+  testCars: TestCarsPanelActions
   addAxle(): void
   addShape(kind: 'rect' | 'line' | 'polygon'): void
   /** For the selection: 'delete', 'up', 'down', 'duplicate', 'mirror'. */
@@ -71,39 +73,12 @@ const SLOT_OPTIONS: [string, string][] = [['', 'none'], ['border', 'border'], ['
 
 const hex = (color: number) => `#${color.toString(16).padStart(6, '0')}`
 
-/** A button that works with the mouse (the game's own HTML buttons are gamepad only). */
-function button(label: string, onClick: () => void, color = '#3a8f5c'): HTMLButtonElement {
-  const element = document.createElement('button')
-  element.type = 'button'
-  element.textContent = label
-  Object.assign(element.style, {
-    height: '36px', padding: '0 12px', font: `18px ${FONT_FAMILY}`, color: '#ffffff', background: color,
-    border: '3px solid #000000', cursor: 'pointer',
-  })
-  element.addEventListener('click', onClick)
-  return element
-}
-
-function row(...children: HTMLElement[]): HTMLDivElement {
-  const element = document.createElement('div')
-  Object.assign(element.style, { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' })
-  element.append(...children)
-  return element
-}
-
-function heading(text: string): HTMLDivElement {
-  const element = document.createElement('div')
-  element.textContent = text
-  Object.assign(element.style, { font: `bold 22px ${FONT_FAMILY}`, marginTop: '8px' })
-  return element
-}
-
 const round = (value: number) => Math.round(value * 10000) / 10000
 
 /**
  * The car editor's HTML side panel (right edge, over the game, in its DOM container; collapses to a
- * tab): the view and mode tabs, the design's file (name, Save / New / Load), the preview colors, the
- * car's numbers, the selected axle's or shape's numbers and buttons, and the test drive's map. A
+ * tab): the mode tabs, the test drive's map, then either the Test cars mode's part (`TestCarsPanel`) or the design's file (name, Save / New / Load), the preview colors, the
+ * car's numbers, the selected axle's or shape's numbers and buttons. A
  * plain view: it reports what the user does to `actions` and shows the values `actions.fieldValue`
  * gives (`refresh`). A number field's label can be dragged left / right to scrub its value.
  */
@@ -116,12 +91,18 @@ export class CarEditorPanel {
   private nameInput: HTMLInputElement
   private designSelect: HTMLSelectElement
   private mapSelect: HTMLSelectElement
+  /** The test map's heading and picker: in the design modes above the help, in Test cars mode at the top. */
+  private arenaBlock: HTMLDivElement
+  private designHelp: HTMLDivElement
   private status: HTMLDivElement
   private axleSection: HTMLDivElement
   private shapeSection: HTMLDivElement
   private selectionFields: HTMLDivElement
   private selectionKind: SelectionKind | undefined
   private colorInputs: Record<keyof PlayerColors, HTMLInputElement>
+  /** The design modes' part of the panel, and the Test cars mode's. */
+  private designPart: HTMLDivElement
+  readonly testCars: TestCarsPanel
   /** Every number / select / checkbox field shown, by key (for `refresh`). */
   private fields = new Map<string, HTMLInputElement | HTMLSelectElement>()
 
@@ -154,8 +135,9 @@ export class CarEditorPanel {
     this.modeTabs = {
       physics: button('Body & axles', () => this.actions.setMode('physics')),
       shapes: button('Shapes', () => this.actions.setMode('shapes')),
+      testCars: button('Test cars', () => this.actions.setMode('testCars')),
     }
-    this.modeRow = row(this.modeTabs.physics, this.modeTabs.shapes)
+    this.modeRow = row(this.modeTabs.physics, this.modeTabs.shapes, this.modeTabs.testCars)
 
     this.nameInput = document.createElement('input')
     this.nameInput.placeholder = 'car name (a-z 0-9 - _)'
@@ -208,15 +190,17 @@ export class CarEditorPanel {
     const help = document.createElement('div')
     help.innerHTML = [
       'The design view (top left) and the test drive (behind it) run together: Gamepad 1 drives the car as it is being designed, Start puts it back on the spawn. In the design view the mouse wheel zooms, right or middle drag pans, F resets the view; drag its bottom right corner to resize it, the ◂ button collapses it. Ctrl+Z / Ctrl+Y undo / redo, H hides this panel.',
-      '<b>Body & axles</b> (1): drag the dashed body\'s edges and corners to resize it (whole pixels, it stays centered), drag the center of mass (the quartered circle). Drag an axle along the car; drag the handle off its right wheel to set the steering angle (to the left side: the wheels turn against the stick, for rear steering), click the steering wheel icon above it to turn steering on / off, drag the tip of the orange arrow to set its motor power. Delete removes the selected axle.',
+      '<b>Body & axles</b> (1): drag the dashed body\'s edges and corners to resize it (whole pixels, it stays centered), drag the center of mass (the quartered circle). Drag an axle along the car; drag the handle off its wheel to set the steering angle (to the left side: the wheels turn against the stick, for rear steering), click the steering wheel icon above it to turn steering on / off, drag the tip of the orange arrow to set its motor power. Delete removes the selected axle.',
       '<b>Shapes</b> (2): click a shape to select it, drag to move it. Drag its points: a rect\'s corners resize it, the handle off its front turns it (Shift: 15° steps); a polygon\'s vertices move, dragging an edge\'s middle adds a point, Alt+click a point removes it. Click the swatches above it to cycle its fill / outline color (none, border, main, accent). Points snap to half pixels; hold Alt to drag freely. Arrows nudge (Shift: 1), PageUp / PageDown change the drawing order, Ctrl+D duplicates, Ctrl+M adds a mirrored copy, Delete removes.',
       'Number labels can be dragged left / right to change their value.',
+      '<b>Test cars</b> (3): see that mode.',
     ].join('<br><br>')
     Object.assign(help.style, { font: `16px ${FONT_FAMILY}`, color: '#9fb3bb', lineHeight: '1.3' })
 
-    this.body.append(
-      title,
-      this.modeRow,
+    this.testCars = new TestCarsPanel(this.actions.testCars)
+    this.designPart = document.createElement('div')
+    Object.assign(this.designPart.style, { display: 'flex', flexDirection: 'column', gap: '8px' })
+    this.designPart.append(
       heading('Car'),
       this.nameInput,
       row(button('Save', () => this.actions.save(this.nameInput.value)), button('New', () => this.actions.newDesign())),
@@ -228,10 +212,13 @@ export class CarEditorPanel {
       this.axleSection,
       this.shapeSection,
       this.selectionFields,
-      heading('Test arena'),
-      row(this.mapSelect),
       help,
     )
+    this.designHelp = help
+    this.arenaBlock = document.createElement('div')
+    Object.assign(this.arenaBlock.style, { display: 'flex', flexDirection: 'column', gap: '8px' })
+    this.arenaBlock.append(heading('Test arena'), row(this.mapSelect))
+    this.body.append(title, this.modeRow, this.designPart, this.testCars.element)
     this.element.append(this.collapseTab, this.body)
     container.appendChild(this.element)
     let collapsed = false
@@ -279,11 +266,16 @@ export class CarEditorPanel {
     this.designSelect.replaceChildren(...names.map(name => new Option(name, name, false, name === selected)))
   }
 
+  /** Show this test map as picked (a setup loaded on its map). */
+  setTestMapName(name: string) {
+    this.mapSelect.value = name
+  }
+
   setStatus(text: string) {
     this.status.textContent = text
   }
 
-  /** Highlight the mode; its section (axles or shapes) is shown, the other hidden. */
+  /** Highlight the mode; its part of the panel is shown (test cars, or the design with its axles or shapes section). */
   setMode(mode: EditMode) {
     const highlight = (element: HTMLButtonElement, on: boolean) => {
       element.style.background = on ? '#3a8f5c' : '#4a5357'
@@ -291,6 +283,11 @@ export class CarEditorPanel {
     }
     highlight(this.modeTabs.physics, mode === 'physics')
     highlight(this.modeTabs.shapes, mode === 'shapes')
+    highlight(this.modeTabs.testCars, mode === 'testCars')
+    this.designPart.style.display = mode === 'testCars' ? 'none' : 'flex'
+    this.testCars.element.style.display = mode === 'testCars' ? 'flex' : 'none'
+    if (mode === 'testCars') this.testCars.element.before(this.arenaBlock)
+    else this.designHelp.before(this.arenaBlock)
     this.axleSection.style.display = mode === 'physics' ? 'flex' : 'none'
     this.shapeSection.style.display = mode === 'shapes' ? 'flex' : 'none'
   }

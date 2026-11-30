@@ -1,0 +1,42 @@
+{
+  "name": "collision-sideways",
+  "map": "Testing1",
+  "cars": [
+    {
+      "start": {
+        "x": -620.8116791817054,
+        "y": -10.125
+      },
+      "waypoints": [
+        {
+          "x": 61.783722664066545,
+          "y": 37.96875
+        }
+      ],
+      "design": "default",
+      "colors": {
+        "border": 0,
+        "main": 14240844,
+        "accent": 16777215
+      }
+    },
+    {
+      "start": {
+        "x": -620.8116791817054,
+        "y": 15.1875
+      },
+      "waypoints": [
+        {
+          "x": 64.31497878957612,
+          "y": -27.84375
+        }
+      ],
+      "design": "sedan",
+      "colors": {
+        "border": 0,
+        "main": 5012185,
+        "accent": 16777215
+      }
+    }
+  ]
+}

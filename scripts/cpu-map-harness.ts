@@ -30,7 +30,7 @@ import { writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { pathToFileURL } from "node:url";
 import { CarArenaRaceSim } from "../src/server/games/car-arena-race/CarArenaRaceSim.js";
-import type { CpuDriver } from "../src/server/games/car-arena-race/CpuDriver.js";
+import type { CpuDriver } from "../src/shared/games/car-arena-race/CpuDriver.js";
 import { GameSelectionRoomState, type GameInput } from "../src/server/rooms/schema/MiniGameRoomState.js";
 import { TICK_RATE } from "../src/shared/constants.js";
 import { isOnRoad } from "../src/shared/games/car-arena-race/arena.js";

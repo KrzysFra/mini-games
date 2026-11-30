@@ -10,7 +10,7 @@ export const ARENA_MAPS: Readonly<Record<string, ArenaMap>> = Object.fromEntries
 );
 
 /** The map a room plays until its creator picks another. */
-export const DEFAULT_ARENA_MAP = "city3";
+export const DEFAULT_ARENA_MAP = "Testing1";
 
 /** Every map's name, alphabetically. */
 export const ARENA_MAP_NAMES: readonly string[] = Object.keys(ARENA_MAPS).sort();

@@ -1,0 +1,51 @@
+{
+  "name": "truck-trailer",
+  "length": 51,
+  "width": 11,
+  "density": 0.001,
+  "centerOfMass": {
+    "x": 0,
+    "y": 0
+  },
+  "topSpeed": 394.7368421052632,
+  "axles": [
+    {
+      "x": 21.5,
+      "staticFriction": 0.27,
+      "friction": 0.0945,
+      "steers": true,
+      "steerAngle": 1.3962634015954636,
+      "power": 0
+    },
+    {
+      "x": -21,
+      "staticFriction": 0.27,
+      "friction": 0.0945,
+      "steers": false,
+      "steerAngle": 0,
+      "power": 0
+    }
+  ],
+  "shapes": [
+    {
+      "kind": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 51,
+      "h": 11,
+      "angle": 0,
+      "strokeWidth": 0.5,
+      "fill": "border"
+    },
+    {
+      "kind": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 49,
+      "h": 9,
+      "angle": 0,
+      "strokeWidth": 0.5,
+      "fill": "main"
+    }
+  ]
+}

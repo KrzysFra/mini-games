@@ -5,6 +5,7 @@ import {
   type CarShape, type ColorSlot, type Point,
 } from '@shared/games/cars/car-design'
 import { DEFAULT_CAR_DESIGN } from '@shared/games/cars/designs'
+import { isSetupName, sanitizeTestCarSetup, type TestCarSetup } from '@shared/games/cars/test-car-setup'
 import { PLAYER_COLOR_SETS, type PlayerColors } from '@shared/player-colors'
 import { loadPlayerColors } from '@core/player-colors'
 import { FONT_FAMILY } from '@core/ui'
@@ -12,16 +13,19 @@ import { drawCarDesign } from '../../games/cars/carShape'
 import { filesApi } from '../devFiles'
 import { CarEditorPanel, type EditMode, type SelectionKind } from './CarEditorPanel'
 import { CarTestDrive, TEST_DRIVE_SCENE } from './CarTestDrive'
+import type { SetupEntry, TestCarsAction } from './TestCarsPanel'
 import {
-  axleGizmos, axlePartAt, BODY_HANDLES, bodyHandlePoint, dragShapePoint, drawnWheelAngle, GRAB_PX, insertPolygonPoint,
+  axleGizmos, axlePartAt, BODY_HANDLES, bodyHandlePoint, dragShapePoint, GRAB_PX, insertPolygonPoint,
   mirrorShape, moveAxle, moveCenterOfMass, moveShape, newShape, nextSlot, polygonMidpoints, powerAxleToward,
   removePolygonPoint, resizeBody, rotateHandlePoint, rotateRectToward, shapeAt, shapeDragOffset, shapeHandleAt,
-  shapePoints, steerAxleToward, swatchAt, swatchPoints, toggleSteering, wheelCenter, withBodySize, WHEEL_LENGTH,
+  shapePoints, steerAxleToward, swatchAt, swatchPoints, toggleSteering, axlePoint, withBodySize, WHEEL_LENGTH,
   WHEEL_WIDTH, type AxlePart,
 } from './designDrag'
 
 /** The dev server's design file route (`server/devtools/carDesigns.ts`). */
 const designs = filesApi<CarDesign>('/dev/car-designs')
+/** The dev server's test car setup route (`server/devtools/testCarSetups.ts`). */
+const setups = filesApi<TestCarSetup>('/dev/test-car-setups')
 
 /** sessionStorage: the design being edited (saving into `src/` reloads the page) and the test map. */
 const DRAFT_KEY = 'car-editor:draft'
@@ -33,6 +37,15 @@ const HISTORY_LIMIT = 200
 const DEFAULT_ZOOM = 24
 const MIN_ZOOM = 8
 const MAX_ZOOM = 48
+/**
+ * The design view's camera turn: designs face +x, the view shows them facing north (screen up). Every
+ * screen → design conversion goes through `toWorld`.
+ */
+const VIEW_ROTATION = -Math.PI / 2
+const VIEW_COS = Math.round(Math.cos(VIEW_ROTATION))
+const VIEW_SIN = Math.round(Math.sin(VIEW_ROTATION))
+/** A screen offset (px) as a design offset (unzoomed). */
+const toWorld = (x: number, y: number) => ({ x: x * VIEW_COS + y * VIEW_SIN, y: -x * VIEW_SIN + y * VIEW_COS })
 /**
  * The design view: an inset window in the screen's top left corner, over the test drive. Its bottom
  * right corner drags to resize it (within these sizes), a button collapses it; both remembered.
@@ -89,7 +102,7 @@ const modifiers = (pointer: Input.Pointer) => {
  * (`/dev/car-designs`). Two views at once: the test drive (`CarTestDrive`, a car-arena-race map
  * driven with Gamepad 1, full screen at the game's scale) and, over its top left corner, the design
  * view: an inset window in the corner (its bottom right corner resizes it, a button collapses it)
- * zooming in on the car on a pixel grid.
+ * zooming in on the car on a pixel grid, turned to face north (`VIEW_ROTATION`).
  *
  * The design view has two modes. Body & axles: drag the invisible body's edges and corners
  * (whole-pixel size), the center of mass, each axle along the car, its steering handle (angle), its
@@ -149,6 +162,14 @@ export class CarEditor extends Scene {
       beginEdit: () => this.pushHistory(),
       setPreviewColors: colors => { this.colors = colors; this.changed() },
       setTestMap: name => this.setTestMap(name),
+      testCars: {
+        action: action => this.testCarsAction(action),
+        select: (index, toggle) => this.testDrive?.testCars?.select(index, toggle),
+        setDesign: name => this.testDrive?.testCars?.setDesign(name),
+        setColor: (part, color) => this.testDrive?.testCars?.setColor(part, color),
+        saveSetup: name => void this.saveSetup(name),
+        loadSetup: name => void this.loadSetup(name),
+      },
       addAxle: () => this.addAxle(),
       addShape: kind => this.addShape(kind),
       selectionAction: action => this.selectionAction(action),
@@ -158,8 +179,11 @@ export class CarEditor extends Scene {
     }, this.colors, ARENA_MAP_NAMES, this.testMapName)
     this.restoreDraft()
 
-    this.scene.launch(TEST_DRIVE_SCENE, { map: arenaMap(this.testMapName), design: this.design, colors: this.colors })
+    this.scene.launch(TEST_DRIVE_SCENE, { map: arenaMap(this.testMapName), mapName: this.testMapName, design: this.design, colors: this.colors })
     this.testDrive = this.scene.get(TEST_DRIVE_SCENE) as CarTestDrive
+    // The arena's mouse (test car routes) is everywhere but the inset, and not while the design view drags
+    this.testDrive.pointerBlocked = pointer => this.drag !== undefined || this.isOverInset(pointer)
+    this.testDrive.onTestCarsChange = () => this.showTestCars()
     this.testDrive.events.once(Scenes.Events.CREATE, () => this.testDrive.setCar(this.design, this.colors))
     // The design view's inset is drawn over the test drive
     this.scene.moveAbove(TEST_DRIVE_SCENE)
@@ -187,6 +211,7 @@ export class CarEditor extends Scene {
     this.panel.setMode(this.mode)
     this.changed()
     void this.refreshDesignNames()
+    void this.refreshSetups()
   }
 
   private get dirty(): boolean {
@@ -306,34 +331,97 @@ export class CarEditor extends Scene {
     this.mode = mode
     this.selection = undefined
     this.panel.setMode(mode)
+    if (this.testDrive?.testCars) this.testDrive.testCars.editing = mode === 'testCars'
     this.changed(false)
   }
 
-  private setTestMap(name: string) {
+  /** Drive on this map: with these test cars (a setup), else the ones last on it. */
+  private setTestMap(name: string, testCars?: TestCarSetup['cars']) {
     this.testMapName = name
     try { sessionStorage.setItem(TEST_MAP_KEY, name) } catch { /* storage unavailable */ }
-    this.testDrive?.setMap(arenaMap(name))
+    this.panel.setTestMapName(name)
+    this.testDrive?.setMap(arenaMap(name), name, testCars)
+  }
+
+  private testCarsAction(action: TestCarsAction) {
+    const cars = this.testDrive?.testCars
+    if (!cars) return
+    switch (action) {
+      case 'play': cars.setPlaying(!cars.playing); break
+      case 'reset': cars.reset(); break
+      case 'add': cars.placing = !cars.placing; this.showTestCars(); break
+      case 'delete': cars.deleteSelected(); break
+      case 'popWaypoint': cars.popWaypoint(); break
+      case 'clear': cars.clear(); break
+    }
+  }
+
+  private showTestCars() {
+    const cars = this.testDrive?.testCars
+    if (cars) this.panel.testCars.show({ playing: cars.playing, placing: cars.placing, cars: cars.rows, primary: cars.primary })
+  }
+
+  /** The saved setups (each loaded for its map) into the panel's list. */
+  private async refreshSetups(selected?: string) {
+    try {
+      const names = await setups.list()
+      const entries: SetupEntry[] = []
+      for (const name of names) {
+        const setup = sanitizeTestCarSetup(await setups.load(name).catch((): undefined => undefined), name)
+        if (setup) entries.push({ name, map: setup.map })
+      }
+      this.panel.testCars.setSetups(entries, selected)
+    } catch (error) {
+      this.panel.testCars.setSetupStatus(`Can't list the setups: ${(error as Error).message}`)
+    }
+  }
+
+  /** Save the test cars as a setup on the current test map. */
+  private async saveSetup(name: string) {
+    const cars = this.testDrive?.testCars
+    if (!cars) return
+    if (!isSetupName(name)) { this.panel.testCars.setSetupStatus('Name it first (letters, digits, - and _)'); return }
+    try {
+      await setups.save(name, { name, map: this.testMapName, cars: cars.routes })
+      this.panel.testCars.setSetupStatus(`Saved "${name}" (${this.testMapName})`)
+      await this.refreshSetups(name)
+    } catch (error) {
+      this.panel.testCars.setSetupStatus(`Can't save: ${(error as Error).message}`)
+    }
+  }
+
+  /** Load a setup: its map becomes the test map, with its cars on their starts. */
+  private async loadSetup(name: string) {
+    try {
+      const setup = sanitizeTestCarSetup(await setups.load(name), name)
+      if (!setup) throw new Error('not a valid setup')
+      if (!ARENA_MAP_NAMES.includes(setup.map)) throw new Error(`its map "${setup.map}" is missing`)
+      this.setTestMap(setup.map, setup.cars)
+      this.panel.testCars.setSetupName(name)
+      this.panel.testCars.setSetupStatus(`Loaded "${name}" (${setup.map})`)
+    } catch (error) {
+      this.panel.testCars.setSetupStatus(`Can't load: ${(error as Error).message}`)
+    }
   }
 
   /** The car in the middle of the inset, at the default zoom (less if the inset is too small for it). */
   private resetView() {
     const { width, height } = this.cameras.main
-    this.zoom = Math.max(MIN_ZOOM, Math.min(DEFAULT_ZOOM, width / 30, height / 20))
+    // The car's length runs up the screen
+    this.zoom = Math.max(MIN_ZOOM, Math.min(DEFAULT_ZOOM, width / 20, height / 30))
     this.center = { x: 0, y: 0 }
     this.applyCamera()
   }
 
   private applyCamera() {
-    this.cameras.main.setZoom(this.zoom).centerOn(this.center.x, this.center.y)
+    this.cameras.main.setZoom(this.zoom).setRotation(VIEW_ROTATION).centerOn(this.center.x, this.center.y)
     this.redraw()
   }
 
   private worldPoint(pointer: Input.Pointer): Point {
     const { x, y, width, height } = this.cameras.main
-    return {
-      x: this.center.x + (pointer.x - x - width / 2) / this.zoom,
-      y: this.center.y + (pointer.y - y - height / 2) / this.zoom,
-    }
+    const offset = toWorld(pointer.x - x - width / 2, pointer.y - y - height / 2)
+    return { x: this.center.x + offset.x / this.zoom, y: this.center.y + offset.y / this.zoom }
   }
 
   private onWheel(pointer: Input.Pointer, dy: number) {
@@ -629,7 +717,7 @@ export class CarEditor extends Scene {
     const { alt } = modifiers(pointer)
     this.dragPushed = false
     if (this.mode === 'physics') this.pointerDownPhysics(at)
-    else this.pointerDownShapes(at, alt)
+    else if (this.mode === 'shapes') this.pointerDownShapes(at, alt)
     this.updateCursor(at)
   }
 
@@ -712,18 +800,16 @@ export class CarEditor extends Scene {
     const { drag } = this
     if (!drag) {
       // (A drag carries on outside the inset)
+      // (Elsewhere the test drive sets the cursor: test car routes)
       if (this.isOverInset(pointer)) this.updateCursor(at)
-      else this.game.canvas.style.cursor = ''
       return
     }
     const { shift, alt } = modifiers(pointer)
     const { design } = this
     switch (drag.kind) {
       case 'pan':
-        this.center = {
-          x: drag.centerX - (pointer.x - drag.screenX) / this.zoom,
-          y: drag.centerY - (pointer.y - drag.screenY) / this.zoom,
-        }
+        const moved = toWorld(pointer.x - drag.screenX, pointer.y - drag.screenY)
+        this.center = { x: drag.centerX - moved.x / this.zoom, y: drag.centerY - moved.y / this.zoom }
         this.applyCamera()
         return
       case 'body': this.applyDrag(resizeBody(design, drag.handle, at)); break
@@ -767,6 +853,8 @@ export class CarEditor extends Scene {
           const point = bodyHandlePoint(design, handle)
           return Math.hypot(point.x - at.x, point.y - at.y) <= grab
         })
+    } else if (this.mode === 'testCars') {
+      hit = false
     } else {
       const selected = this.selectedShape
       hit = (selected && (swatchAt(selected, at, zoom) !== undefined || shapeHandleAt(selected, at, zoom) !== undefined))
@@ -784,6 +872,19 @@ export class CarEditor extends Scene {
     if (ctrl && event.code === 'KeyZ') { event.preventDefault(); if (event.shiftKey) this.redo(); else this.undo(); return }
     if (ctrl && event.code === 'KeyY') { event.preventDefault(); this.redo(); return }
     const nudge = event.shiftKey ? 1 : 0.5
+    if (event.code === 'Digit3') { this.setMode('testCars'); return }
+    const testCars = this.testDrive?.testCars
+    if (this.mode === 'testCars' && testCars) {
+      switch (event.code) {
+        case 'Digit1': this.setMode('physics'); break
+        case 'Digit2': this.setMode('shapes'); break
+        case 'KeyF': this.resetView(); break
+        case 'Escape': testCars.select(undefined); break
+        case 'Delete': case 'Backspace': testCars.deleteSelected(); break
+        case 'KeyA': if (ctrl) { event.preventDefault(); testCars.selectAll() } break
+      }
+      return
+    }
     switch (event.code) {
       case 'Digit1': this.setMode('physics'); break
       case 'Digit2': this.setMode('shapes'); break
@@ -801,8 +902,9 @@ export class CarEditor extends Scene {
     }
   }
 
-  /** Move the selected shape, or the selected axle along the car. */
-  private nudge(dx: number, dy: number) {
+  /** Move the selected shape, or the selected axle along the car, by a screen direction. */
+  private nudge(screenX: number, screenY: number) {
+    const { x: dx, y: dy } = toWorld(screenX, screenY)
     const shape = this.selectedShape
     if (shape) this.apply(this.replaceShape(this.selection.index, moveShape(shape, dx, dy)))
     const axle = this.selectedAxle
@@ -823,7 +925,10 @@ export class CarEditor extends Scene {
 
   private drawGrid() {
     const g = this.grid.clear()
-    const { width, height } = this.cameras.main
+    // The view's extent in design units (turned with the view)
+    const extent = toWorld(this.cameras.main.width, this.cameras.main.height)
+    const width = Math.abs(extent.x)
+    const height = Math.abs(extent.y)
     const px = 1 / this.zoom
     const limit = MAX_SHAPE_COORDINATE
     const left = Math.max(-limit, Math.floor(this.center.x - width / 2 * px))
@@ -877,23 +982,27 @@ export class CarEditor extends Scene {
       }
     })
 
-    // The axles: a line across the body, a wheel at each end
+    // The axles: one wheel where the physics applies the axle's grip and engine force (on the centerline)
     design.axles.forEach((axle, index) => {
       const selected = active && this.selection?.kind === 'axle' && this.selection.index === index
       const color = selected ? COLOR_SELECTED : COLOR_AXLE
-      g.lineStyle((selected ? 3 : 2) * px, color, alpha).lineBetween(axle.x, -design.width / 2, axle.x, design.width / 2)
-      for (const side of [-1, 1] as const) this.drawWheel(wheelCenter(design, axle, side), drawnWheelAngle(axle), color, alpha)
+      const wheel = axlePoint(axle)
+      this.drawWheel(wheel, 0, color, alpha, selected ? 3 : 1.5)
       if (!active) return
       const gizmos = axleGizmos(design, axle, zoom)
-      // Steering: the handle off the right wheel
+      // Steering: the handle off the wheel, a translucent wedge from straight ahead to its angle
       if (axle.steers) {
-        const wheel = wheelCenter(design, axle, 1)
+        const reach = Math.hypot(gizmos.steerHandle.x - wheel.x, gizmos.steerHandle.y - wheel.y)
+        if (axle.steerAngle !== 0) {
+          g.fillStyle(COLOR_STEER, 0.25)
+          g.slice(wheel.x, wheel.y, reach, 0, axle.steerAngle, axle.steerAngle < 0).fillPath()
+        }
         g.lineStyle(1.5 * px, COLOR_STEER).lineBetween(wheel.x, wheel.y, gizmos.steerHandle.x, gizmos.steerHandle.y)
         this.circleHandle(gizmos.steerHandle, COLOR_STEER)
       }
       // Power: an arrow forward from the axle, its tip the handle
       const { powerStart: start, powerTip: tip } = gizmos
-      g.lineStyle(1 * px, COLOR_POWER, 0.5).lineBetween(axle.x, -design.width / 2, start.x, start.y)
+      g.lineStyle(1 * px, COLOR_POWER, 0.5).lineBetween(axle.x, -WHEEL_WIDTH / 2, start.x, start.y)
       if (tip.x - start.x > 0.01) {
         const head = Math.min(8 * px, tip.x - start.x)
         g.lineStyle(3 * px, COLOR_POWER).lineBetween(start.x, start.y, tip.x, tip.y)
@@ -920,7 +1029,7 @@ export class CarEditor extends Scene {
     if (active) for (const handle of BODY_HANDLES) this.handle(bodyHandlePoint(design, handle))
   }
 
-  private drawWheel(at: Point, angle: number, color: number, alpha: number) {
+  private drawWheel(at: Point, angle: number, color: number, alpha: number, outline: number) {
     const g = this.overlay
     const cos = Math.cos(angle)
     const sin = Math.sin(angle)
@@ -930,7 +1039,7 @@ export class CarEditor extends Scene {
       return { x: at.x + lx * cos - ly * sin, y: at.y + lx * sin + ly * cos }
     })
     g.fillStyle(COLOR_WHEEL, alpha).fillPoints(points as PMath.Vector2[], true)
-    g.lineStyle(1.5 / this.zoom, color, alpha).strokePoints(points as PMath.Vector2[], true, true)
+    g.lineStyle(outline / this.zoom, color, alpha).strokePoints(points as PMath.Vector2[], true, true)
   }
 
   /** The selected shape's outline, handles and color swatches. */

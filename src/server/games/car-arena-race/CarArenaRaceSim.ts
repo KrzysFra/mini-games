@@ -19,7 +19,7 @@ import {
 import { Car, type GameInput, type GameSelectionRoomState } from "../../rooms/schema/MiniGameRoomState.js";
 import { freeSeat, takeCarInputs } from "../cars/playerCars.js";
 import type { ServerMiniGame } from "../types.js";
-import { CpuDriver, NavGrid, type CpuCarView, type CpuView } from "./CpuDriver.js";
+import { CpuDriver, NavGrid, type CpuCarView, type CpuView } from "../../../shared/games/car-arena-race/CpuDriver.js";
 
 /** CPU cars' ids in `state.cars` (they aren't players): never a sessionId. */
 const CPU_ID_PREFIX = "cpu:";

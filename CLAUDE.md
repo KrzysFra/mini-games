@@ -52,7 +52,9 @@ src/client/devtools/   dev tools (never in builds): registry.ts (`VITE_DEVTOOL` 
                        buildingDrag.ts (a building's corner resize and rotate handle),
                        mapFiles.ts (the map route, via devFiles.ts)),
                        car-editor/ (CarEditor.ts (the scene: design view), CarTestDrive.ts (the test drive scene),
-                       CarEditorPanel.ts (HTML side panel), designDrag.ts (pure: handles, hit tests, drags)),
+                       CarEditorPanel.ts (HTML side panel), designDrag.ts (pure: handles, hit tests, drags),
+                       TestCars.ts (the test drive's waypoint cars), testCarRoutes.ts (pure: their routes),
+                       TestCarsPanel.ts (the panel's Test cars mode), setups/ (saved test car setups)),
                        devFiles.ts (`filesApi(route)`: list / load / save of a dev JSON files route)
 src/client/core/session.ts   the game room the player is in (`currentRoom`), outlives scenes; keeps its
                              reconnection token in sessionStorage so the Lobby resumes it after a reload
@@ -84,12 +86,13 @@ src/client/games/      mini-game scenes: registry.ts (`MINI_GAMES` id → scene 
                        net; baked into textures), BallView.ts (ball, shadow, trail, landing marker; `Effects`), VolleyHud.ts
                        (scoreboard, banners), sounds.ts (Web Audio synth), SettingsEditor.ts)
 src/server/devtools/   dev-only routes: jsonFiles.ts (`jsonFilesRouter`: a folder of named JSON files + generated
-                       index.ts), arenaMaps.ts (`/dev/arena-maps`), carDesigns.ts (`/dev/car-designs`)
+                       index.ts), arenaMaps.ts (`/dev/arena-maps`), carDesigns.ts (`/dev/car-designs`),
+                       testCarSetups.ts (`/dev/test-car-setups`)
 src/server/games/      server side of mini-games that simulate: registry.ts (`MINI_GAMES` id → `ServerMiniGame`
                        factory), types.ts, cars/playerCars.ts (`takeCarInputs`: one input per connection →
                        each player's car; `freeSeat`), car-roquelike/CarRoquelikeSim.ts (authoritative matter
-                       world), car-arena-race/ (CarArenaRaceSim.ts, CpuDriver.ts (CPU cars: `NavGrid` A*, `cpuTarget`), CpuStrategy.ts (hard CPUs:
-                       orange or green, `strategyValues`, `winChance`)), pill-street/PillStreetSim.ts (pills + CPU
+                       world), car-arena-race/ (CarArenaRaceSim.ts; its CPU drivers are in
+                       shared/games/car-arena-race/), pill-street/PillStreetSim.ts (pills + CPU
                        wanderers), pill-volley/ (PillVolleySim.ts (teams, CPU fill), VolleyCpu.ts (CPU players)); server/devtools/arenaMaps.ts (dev-only map file route)
 src/shared/games/      per-game shared code. cars/ = what every car game shares: constants.ts (car size, top
                        speed, physics step, handling tuning, `DIRT_SPEED_FACTOR`), controls.ts (input →
@@ -105,7 +108,9 @@ src/shared/games/      per-game shared code. cars/ = what every car game shares:
                        map.ts (`ArenaMap`, `sanitizeArenaMap`, `snapPiece`), map-piece.ts (`MapPiece`: road
                        pieces + `road` pieces), building.ts (`MapBuilding`, `setBuildingBodies`), maps/ (`<name>.json` + generated
                        index.ts), maps.ts (`ARENA_MAPS`, `arenaMap`), settings.ts (`{ map, cpus, goalGround, cpuMix }`),
-                       cpu-mix.ts (CPU levels: `CpuMix`, `cpuLevelsFor`), spawn.ts,
+                       cpu-mix.ts (CPU levels: `CpuMix`, `cpuLevelsFor`), CpuDriver.ts (CPU cars: `NavGrid` A*, `cpuTarget`;
+                       pure, `random` injected; the server's CPUs and the car editor's test cars), CpuStrategy.ts (hard CPUs:
+                       orange or green, `strategyValues`, `winChance`), spawn.ts,
                        round.ts (countdown, lives, win timing, `stepArenaRound`), circles.ts (green / orange circle rules)),
                        pill-street/ (constants.ts (field, `DEPTH_SCALE`, walking), projection.ts (`toScreen`,
                        `groundAt`, `depthOrder`; `ObliqueProjection` / `project` with a shear), world.ts (`PillWorld`,
@@ -609,7 +614,7 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
     driven with Gamepad 1 via `stepArena`, Start = back on the spawn, rebuilt in place on every change) and, over its top
     left corner, the design view (`CarEditor`, rendered above it: its camera's viewport is an inset window in the
     very corner; an HTML frame over it has a collapse button (top right) and a resize grip (bottom right), size and
-    collapsed state remembered in localStorage; the car zoomed in on a pixel grid; wheel zooms, right / middle drag pans, F resets; pointer
+    collapsed state remembered in localStorage; the car zoomed in on a pixel grid, facing north (the camera turned −90°, `VIEW_ROTATION`; pointer, pan and arrow nudges go through `toWorld`); wheel zooms, right / middle drag pans, F resets; pointer
     input only starts inside the inset, a drag carries on outside it). Design view
     modes: Body & axles (1): drag the body's edges / corners (whole px, stays centered), the center of mass, an axle
     along the car, its steering handle (angle), its orange power arrow's tip, click its steering icon; Shapes (2): click
@@ -619,6 +624,22 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
     every number (labels drag to scrub), preview colors (from slot 0's stored colors, not saved), and Save / New / Load
     through `/dev/car-designs`. Edits go through `sanitizeCarDesign`; the draft is kept in sessionStorage (saving into
     `src/` reloads the page).
+    Test cars mode (3; panel tab "Test cars", `TestCarsPanel.ts`; the panel's design part is hidden, the inset only
+    pans / zooms): waypoint test cars (`TestCars.ts`, routes in `testCarRoutes.ts`, pure; the data and its sanitizer in
+    `shared/games/cars/test-car-setup.ts`; tests: `car-editor-test-cars.test.ts`), extra cars in the test drive's world
+    (always driving, whatever the mode), each with a route (start + waypoints), a design (the one being edited, or a saved
+    one) and its own colors, driven like an easy CPU (`CpuDriver`, the next point as its green circle, reached within
+    `WAYPOINT_REACH`; it thinks every other physics step, the game's tick) to each waypoint in turn, then back to its
+    start, looping. Panel: setups (name, Save, Load: `/dev/test-car-setups`, `server/devtools/testCarSetups.ts`, files in
+    `devtools/car-editor/setups/`, nothing imports them; a setup keeps the test map it was made on, loading one switches
+    to it), Play / Pause (paused: they brake; starts paused), Reset (them back on their starts; the manual car stays),
+    + Car (the next click on the arena places one's start), Clear all, the list of cars (click selects, Ctrl+click adds
+    to / takes out of the selection), and the selection's colors (per part, to all selected), design, Remove last
+    waypoint, Delete. Only selected cars' routes are drawn (and only in this mode). Mouse on the arena (outside the
+    inset, `pointerBlocked`): click a car selects it (Ctrl: toggles), drag a selected car's point moves it, click the
+    ground adds a waypoint to the primary (last selected) car, drag the middle dot of its leg inserts one, Alt+click
+    removes one; Escape deselects, Ctrl+A selects all, Delete removes the selected. The cars on each map are also kept
+    in localStorage (`car-editor.testCars.<map>`).
 - **Sandbox mode** (for developing a mini-game): put `VITE_SANDBOX=<MINI_GAMES id>` (or `true` for the
   default game) in `.env.local` (git-ignored) and restart `npm run dev`. Every client then skips the lobby:
   the Lobby scene `joinOrCreate`s the `sandbox` room (`filterBy(["game"])`, so all clients share one room)

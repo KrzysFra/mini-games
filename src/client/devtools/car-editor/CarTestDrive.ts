@@ -15,6 +15,8 @@ import { createCarShape } from '../../games/cars/carShape'
 import { COLOR_DIRT } from '../../games/cars/ground'
 import { CarMotionBlur } from '../../games/cars/motionBlur'
 import { readDriveInput } from '../../games/cars/playerInput'
+import { TestCars } from './TestCars'
+import type { TestCarRoute } from './testCarRoutes'
 
 export const TEST_DRIVE_SCENE = 'CarTestDrive'
 const TEST_CAR = 'test'
@@ -26,10 +28,12 @@ const MAX_STEPS_PER_FRAME = 8
  * over its top left corner): the car being designed on a car-arena-race map, on the game's fixed
  * view, driven by Gamepad 1 (the pad in controller slot 0) exactly as in the game (`stepArena`);
  * Start puts it back on the spawn. A design change (`setCar`) rebuilds the car where it is, keeping
- * its speed.
+ * its speed. Beside it, the waypoint test cars (`TestCars`), whose routes the mouse edits on the arena
+ * in the editor's Test cars mode (except where `pointerBlocked`: the design view's inset).
  */
 export class CarTestDrive extends Scene {
   private map: ArenaMap
+  private mapName: string
   private design: CarDesign
   private colors: PlayerColors
   private ground: ArenaGroundView
@@ -40,13 +44,19 @@ export class CarTestDrive extends Scene {
   private hud: GameObjects.Text
   private lag = 0
   private readonly padInput: GameInputLike = { x: 0, y: 0, buttons: 0 }
+  testCars: TestCars
+  /** Pointers the arena leaves alone (set by `CarEditor`: over its inset, or while it drags). */
+  pointerBlocked: (pointer: Input.Pointer) => boolean = () => false
+  /** The test cars changed (selection, routes, play state): for the panel. */
+  onTestCarsChange: () => void = () => {}
 
   constructor() {
     super(TEST_DRIVE_SCENE)
   }
 
-  init(data: { map: ArenaMap, design: CarDesign, colors: PlayerColors }) {
+  init(data: { map: ArenaMap, mapName: string, design: CarDesign, colors: PlayerColors }) {
     this.map = data.map
+    this.mapName = data.mapName
     this.design = data.design
     this.colors = data.colors
   }
@@ -60,11 +70,17 @@ export class CarTestDrive extends Scene {
     this.hud = this.add.text(-width / 2 + 24, height / 2 - 24, '', {
       fontFamily: FONT_FAMILY, fontSize: '24px', color: '#ffffff', stroke: '#000000', strokeThickness: 4,
     }).setOrigin(0, 1).setDepth(10)
-    this.setMap(this.map)
+    this.testCars = new TestCars(this, this.world, this.design, () => this.onTestCarsChange())
+    this.setMap(this.map, this.mapName)
+    this.input.on('pointerdown', (pointer: Input.Pointer) => this.onPointerDown(pointer))
+    this.input.on('pointermove', (pointer: Input.Pointer) => this.onPointerMove(pointer))
+    this.input.on('pointerup', () => this.testCars?.pointerUp())
     this.input.gamepad?.on('down', (pad: Input.Gamepad.Gamepad, button: Input.Gamepad.Button) => {
       if (button.index === PAD_START && slotOfPad(this.input.gamepad, pad) === 0) this.resetCar()
     })
     const cleanUp = () => {
+      this.testCars?.destroy()
+      this.testCars = undefined
       this.motionBlur?.destroy()
       this.motionBlur = undefined
       if (this.world) destroyCarPhysics(this.world)
@@ -74,12 +90,14 @@ export class CarTestDrive extends Scene {
     this.events.once('destroy', cleanUp)
   }
 
-  /** Drive on this map (the car back on its spawn). */
-  setMap(map: ArenaMap) {
+  /** Drive on this map (the car back on its spawn; these test cars, else the map's last ones, on their starts). */
+  setMap(map: ArenaMap, name: string, testCars?: TestCarRoute[]) {
     this.map = map
+    this.mapName = name
     this.ground.draw(map.pieces, map.buildings)
     setBuildingBodies(this.world, map.buildings)
     this.resetCar()
+    this.testCars?.setMap(map, name, testCars)
   }
 
   /** The car (or its preview colors) changed: rebuild it where it is, at its speed. */
@@ -87,6 +105,7 @@ export class CarTestDrive extends Scene {
     const changed = design !== this.design
     this.design = design
     this.colors = colors
+    if (changed) this.testCars?.setEditedDesign(design)
     const body = this.world?.cars.get(TEST_CAR)
     if (changed && body) this.placeCar(readCar(body))
     else this.createSprite()
@@ -114,6 +133,29 @@ export class CarTestDrive extends Scene {
     if (body && this.sprite) this.sprite.setPosition(body.position.x, body.position.y).setRotation(body.angle)
   }
 
+  private worldPoint(pointer: Input.Pointer) {
+    const point = this.cameras.main.getWorldPoint(pointer.x, pointer.y)
+    return { x: point.x, y: point.y }
+  }
+
+  private onPointerDown(pointer: Input.Pointer) {
+    if (!this.testCars || pointer.button !== 0 || this.pointerBlocked(pointer)) return
+    const event = pointer.event as MouseEvent
+    this.testCars.pointerDown(this.worldPoint(pointer), event.ctrlKey || event.metaKey, event.altKey)
+    this.updateCursor(pointer)
+  }
+
+  private onPointerMove(pointer: Input.Pointer) {
+    if (!this.testCars) return
+    if (this.testCars.pointerMove(this.worldPoint(pointer))) return
+    if (!this.pointerBlocked(pointer)) this.updateCursor(pointer)
+  }
+
+  private updateCursor(pointer: Input.Pointer) {
+    const hover = this.testCars.dragging ? 'grabbing' : this.testCars.hover(this.worldPoint(pointer))
+    this.game.canvas.style.cursor = hover === 'add' ? 'crosshair' : hover === 'grab' ? 'pointer' : hover ?? ''
+  }
+
   update(_time: number, delta: number) {
     if (!this.world) return
     this.lag = Math.min(this.lag + delta, MAX_STEPS_PER_FRAME * PHYSICS_STEP_MS)
@@ -122,10 +164,12 @@ export class CarTestDrive extends Scene {
       // Gamepad 1's D-pad and left stick, read every step (no pad: it brakes)
       readDriveInput(padOfSlot(this.input.gamepad, 0), this.padInput)
       this.inputs.set(TEST_CAR, toCarInput(this.padInput, this.inputs.get(TEST_CAR)))
+      this.testCars.step(this.inputs)
       stepArena(this.map, this.world, this.inputs, 1, PHYSICS_STEP_MS)
     }
     this.syncSprite()
-    this.motionBlur.update([this.sprite], this.cameras.main)
+    this.testCars.sync()
+    this.motionBlur.update([this.sprite, ...this.testCars.sprites], this.cameras.main)
 
     const body = this.world.cars.get(TEST_CAR)
     const forward = body.velocity.x * Math.cos(body.angle) + body.velocity.y * Math.sin(body.angle)

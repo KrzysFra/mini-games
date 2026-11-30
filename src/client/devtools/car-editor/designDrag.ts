@@ -107,16 +107,18 @@ export function moveCenterOfMass(design: CarDesign, point: Point, free: boolean)
 
 // --- Axles
 
-/** A wheel's center: the axle's left (side -1) or right (+1) end, on the body's side. */
-export const wheelCenter = (design: CarDesign, axle: CarAxle, side: -1 | 1): Point =>
-  ({ x: axle.x, y: side * design.width / 2 })
+/**
+ * Where the axle acts in the physics: one point on the body's centerline (`carSpec`, `handling.ts`: a
+ * "bicycle" model, the left and right wheels merged into one), so it's drawn as one wheel there.
+ */
+export const axlePoint = (axle: CarAxle): Point => ({ x: axle.x, y: 0 })
 
 /** The angle the steering wheels are drawn at (full lock to the right). */
 export const drawnWheelAngle = (axle: CarAxle) => (axle.steers ? axle.steerAngle : 0)
 
-/** Where an axle's icons are: the steering handle (off the right wheel, along its angle), the power arrow and the steering toggle. */
+/** Where an axle's icons are: the steering handle (off the wheel, along its angle), the power arrow and the steering toggle. */
 export function axleGizmos(design: CarDesign, axle: CarAxle, zoom: number) {
-  const wheel = wheelCenter(design, axle, 1)
+  const wheel = axlePoint(axle)
   const angle = drawnWheelAngle(axle)
   const reach = (WHEEL_LENGTH / 2) + STEER_HANDLE_PX / zoom
   const powerY = -design.width / 2 - POWER_ROW_PX / zoom
@@ -152,13 +154,13 @@ export function moveAxle(design: CarDesign, index: number, x: number, free: bool
 }
 
 /**
- * The axle's steering angle from its handle dragged to `point`: the right wheel's angle toward it
+ * The axle's steering angle from its handle dragged to `point`: the wheel's angle toward it
  * (toward the car's right = turning with the stick; toward its left = negative, the wheels turning
  * against the stick, for rear steering), Shift-snapped to `ANGLE_SNAP`, at most ±`MAX_STEER_ANGLE`.
  */
 export function steerAxleToward(design: CarDesign, index: number, point: Point, snap: boolean): CarDesign {
   const axle = design.axles[index]
-  const wheel = wheelCenter(design, axle, 1)
+  const wheel = axlePoint(axle)
   let angle = Math.atan2(point.y - wheel.y, point.x - wheel.x)
   if (snap) angle = snapValue(angle, ANGLE_SNAP)
   return replaceAxle(design, index, { ...axle, steerAngle: clamp(angle, -MAX_STEER_ANGLE, MAX_STEER_ANGLE) })

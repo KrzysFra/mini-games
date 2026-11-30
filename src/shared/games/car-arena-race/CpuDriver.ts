@@ -1,19 +1,20 @@
 import type Matter from "matter-js";
-import { isOnRoad } from "../../../shared/games/car-arena-race/arena.js";
-import { worldToBuilding } from "../../../shared/games/car-arena-race/building.js";
-import { CIRCLE_RADIUS, type Point } from "../../../shared/games/car-arena-race/circles.js";
-import type { CpuLevel } from "../../../shared/games/car-arena-race/cpu-mix.js";
-import type { ArenaMap } from "../../../shared/games/car-arena-race/map.js";
+import { isOnRoad } from "./arena.js";
+import { worldToBuilding } from "./building.js";
+import { CIRCLE_RADIUS, type Point } from "./circles.js";
+import type { CpuLevel } from "./cpu-mix.js";
+import type { ArenaMap } from "./map.js";
 import {
   CAR_BRAKE, CAR_FORWARD_CONE, CAR_LENGTH, CAR_MAX_SPEED, CAR_REVERSE_CONE, CAR_REVERSING_SPEED, CAR_TURN_RATE, CAR_WIDTH,
   DIRT_SPEED_FACTOR, PHYSICS_STEP_MS,
-} from "../../../shared/games/cars/constants.js";
-import { clamp, type CarInput } from "../../../shared/games/cars/controls.js";
+} from "../cars/constants.js";
+import { clamp, type CarInput } from "../cars/controls.js";
 import { strategyValues, type StrategyCar } from "./CpuStrategy.js";
 
 /**
- * car-arena-race's CPU drivers (server only; the room's "Fill with CPUs" setting puts one in every
- * seat no player takes, at the levels of the settings' `cpuMix`). A CPU drives like a player, through
+ * car-arena-race's CPU drivers (run by the server: the room's "Fill with CPUs" setting puts one in every
+ * seat no player takes, at the levels of the settings' `cpuMix`; also the car editor's waypoint test
+ * cars, easy level, heading for each waypoint as their green circle). A CPU drives like a player, through
  * a `CarInput`, so clients predict it like any other car (`Car.inX` / `inY`).
  *
  * What it aims for: in danger, the orange circle (else it loses a life); otherwise the green one
@@ -72,6 +73,8 @@ const SHORTCUT_TOLERANCE = 0.05;
 const REPLAN_TICKS = 10;
 /** A path to a circle ends where it comes this close to its center (a share of its radius): reached there. */
 const TRIM_SHARE = 0.6;
+/** A waypoint (car editor test cars) counts as reached this close to it: where a path to a circle ends. */
+export const WAYPOINT_REACH = CIRCLE_RADIUS * TRIM_SHARE;
 /** A hard CPU in danger rethinks its choice (orange or green) this often, and switches only for this much better odds. */
 const DECIDE_TICKS = 10;
 const DECIDE_MARGIN = 0.01;

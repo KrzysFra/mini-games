@@ -16,8 +16,8 @@ import {
 import { COUNTDOWN_TICKS, START_LIVES, WIN_FADE_TICKS, WIN_TEXT_TICKS } from "../src/shared/games/car-arena-race/round.js";
 import type { CarArenaRaceSim } from "../src/server/games/car-arena-race/CarArenaRaceSim.js";
 import type { Room } from "colyseus";
-import { CpuDriver, cpuTarget, NavGrid, trimToCircle } from "../src/server/games/car-arena-race/CpuDriver.js";
-import { strategyValues, winChance, type StrategyCar } from "../src/server/games/car-arena-race/CpuStrategy.js";
+import { CpuDriver, cpuTarget, NavGrid, trimToCircle } from "../src/shared/games/car-arena-race/CpuDriver.js";
+import { strategyValues, winChance, type StrategyCar } from "../src/shared/games/car-arena-race/CpuStrategy.js";
 import { cpuLevelsFor, DEFAULT_CPU_MIX, sanitizeCpuMix } from "../src/shared/games/car-arena-race/cpu-mix.js";
 import { sanitizeArenaSettings } from "../src/shared/games/car-arena-race/settings.js";
 import { stepArena } from "../src/shared/games/car-arena-race/arena.js";
