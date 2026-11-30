@@ -14,10 +14,11 @@ import { MAX_PLAYERS_PER_ROOM } from "../../../shared/constants.js";
 import { rollSpawnPoses } from "../../../shared/games/car-arena-race/spawn.js";
 import type { CarInput } from "../../../shared/games/cars/controls.js";
 import {
-  createCarPhysics, destroyCarPhysics, placeCar, readCar, removeCarBody, type CarPhysics, type CarSnapshot,
+  createCarPhysics, destroyCarPhysics, placeCar, readCarState, removeCarBody, type CarPhysics, type CarSnapshot,
 } from "../../../shared/games/cars/world.js";
+import { CAR_MODELS, carModel } from "../../../shared/games/cars/designs.js";
 import { Car, type GameInput, type GameSelectionRoomState } from "../../rooms/schema/MiniGameRoomState.js";
-import { freeSeat, takeCarInputs } from "../cars/playerCars.js";
+import { endCarPickIfDone, freeSeat, takeCarInputs } from "../cars/playerCars.js";
 import type { ServerMiniGame } from "../types.js";
 import { CpuDriver, NavGrid, type CpuCarView, type CpuView } from "../../../shared/games/car-arena-race/CpuDriver.js";
 
@@ -41,6 +42,9 @@ const CPU_SKILL_MIN = 0.85;
  * (`CpuDriver.ts`, ids `cpu:<n>`, named "CPU <n> (<level>)"), topped up at game start and with every new
  * round, when the CPUs also get their levels from the settings' `cpuMix` (`cpuLevelsFor`, in id
  * order); a player joining a full game takes a CPU's seat.
+ *
+ * The game starts with the car pick (`car-pick.ts`): the first round waits at tick 0 (no input, no
+ * physics) until every player has picked a car (`pickCar`); CPUs drive the default car.
  */
 export class CarArenaRaceSim implements ServerMiniGame {
   private world: CarPhysics = createCarPhysics();
@@ -77,12 +81,14 @@ export class CarArenaRaceSim implements ServerMiniGame {
     this.spawns = rollSpawnPoses(this.random, this.map.spawn);
     state.carRound = 0;
     state.carRoundTick = 0;
+    state.carPicking = true;
     this.clearWinner();
     this.syncCircles();
     for (const id of state.players.keys()) {
       this.addPlayer(id);
     }
     this.fillCpus();
+    this.checkPickDone();
   }
 
   addPlayer(id: string) {
@@ -94,15 +100,44 @@ export class CarArenaRaceSim implements ServerMiniGame {
       if (out) { this.removeCar(out); }
     }
     const seat = freeSeat(this.state.cars);
-    const body = placeCar(this.world, id, this.spawns[seat % this.spawns.length]);
-    this.state.cars.set(id, new Car({ ...readCar(body), inX: 0, inY: 0, inButtons: 0, seat, lives: START_LIVES }));
+    // CPUs (and sandbox CPU drivers), and players joining once the pick is over, drive the default car
+    const picked = this.cpus.has(id) || !!this.state.players.get(id)?.cpu || !this.state.carPicking;
+    const car = new Car({ ...this.spawns[seat % this.spawns.length], model: "", picked, inX: 0, inY: 0, inButtons: 0, seat, lives: START_LIVES });
+    this.placeCar(id, car);
+    this.state.cars.set(id, car);
     this.roundCars = Math.max(this.roundCars, this.state.cars.size);
+  }
+
+  /** A car (back) on its seat's spawn, made from its model (a combination: with its trailer), into its state. */
+  private placeCar(id: string, car: Car) {
+    placeCar(this.world, id, this.spawns[car.seat % this.spawns.length], carModel(car.model));
+    readCarState(this.world, id, car);
   }
 
   removePlayer(id: string) {
     this.removeCar(id);
     this.syncDanger();
+    this.checkPickDone();
     this.checkRoundEnd();
+  }
+
+  /**
+   * A player's car choice (a `CAR_MODELS` name): its car is re-placed as that model, and picked for good
+   * with `done`. Only during the pick, until the player has picked.
+   */
+  pickCar(id: string, model: string, done = true) {
+    const car = this.state.cars.get(id);
+    if (!this.state.carPicking || !car || car.picked || this.cpus.has(id) || !Object.hasOwn(CAR_MODELS, model)) { return; }
+    car.picked = done;
+    if (car.model === model) { this.checkPickDone(); return; }
+    car.model = model;
+    this.placeCar(id, car);
+    this.checkPickDone();
+  }
+
+  /** The pick is over once every car is picked (`endCarPickIfDone`): the round's countdown starts. */
+  private checkPickDone() {
+    endCarPickIfDone(this.state);
   }
 
   private removeCar(id: string) {
@@ -172,15 +207,20 @@ export class CarArenaRaceSim implements ServerMiniGame {
   }
 
   step(ctx: StepContext, inputs: InputAPI<GameInput>) {
+    // The car pick: everything waits (the inputs are still taken, so their acks advance)
+    if (this.state.carPicking) {
+      takeCarInputs(this.state, inputs, this.inputs, () => false);
+      return;
+    }
     // Exploded cars (out of the world) get no input
     takeCarInputs(this.state, inputs, this.inputs, this.isDriving);
     this.driveCpus();
     const roundTick = this.state.carRoundTick;
     stepArenaRound(this.map, this.world, this.inputs, roundTick, ctx.subSteps, ctx.subDtMs);
     this.state.carRoundTick++;
-    for (const [id, body] of this.world.cars) {
+    for (const id of this.world.cars.keys()) {
       const car = this.state.cars.get(id);
-      if (car) { readCar(body, car); }
+      if (car) { readCarState(this.world, id, car); }
     }
 
     // The circles run from the match's start until there's a winner
@@ -209,8 +249,9 @@ export class CarArenaRaceSim implements ServerMiniGame {
     this.circles.danger.delete(id);
   }
 
-  /** Jump the round to `roundTick` (tests skip the countdown with it). */
+  /** Jump the round to `roundTick` (tests skip the car pick, unpicked cars keeping theirs, and the countdown with it). */
   setRoundTick(roundTick: number) {
+    this.state.carPicking = false;
     this.state.carRoundTick = roundTick;
   }
 
@@ -221,6 +262,7 @@ export class CarArenaRaceSim implements ServerMiniGame {
     this.state.cars.clear();
     this.state.carRound = 0;
     this.state.carRoundTick = 0;
+    this.state.carPicking = false;
     this.clearWinner();
     this.circles = createCircleState();
     this.syncCircles();
@@ -267,7 +309,7 @@ export class CarArenaRaceSim implements ServerMiniGame {
     this.roundCars = this.state.cars.size;
     this.spawns = rollSpawnPoses(this.random, this.map.spawn);
     for (const [id, car] of this.state.cars) {
-      readCar(placeCar(this.world, id, this.spawns[car.seat % this.spawns.length]), car);
+      this.placeCar(id, car);
       car.eliminated = false;
       car.lives = START_LIVES;
       car.lifeLostTick = 0;

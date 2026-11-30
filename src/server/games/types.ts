@@ -13,6 +13,11 @@ export interface ServerMiniGame {
    * One fixed tick. Inputs are per connection (keyed by sessionId = the slot-0 player's id), one
    * slot per local player (`slotInput`): take exactly one per connection (`inputs.get(owner).next()`).
    */
+  /**
+   * Car games: in the car pick at the game's start (`car-pick.ts`), a player's car becomes `model` (a
+   * `CAR_MODELS` name) while it browses, and is picked for good with `done`.
+   */
+  pickCar?(playerId: string, model: string, done: boolean): void;
   step(ctx: StepContext, inputs: InputAPI<GameInput>): void;
   /** Free the simulation and clear what it put in the room state. */
   dispose(): void;

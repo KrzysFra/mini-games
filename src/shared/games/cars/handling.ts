@@ -144,15 +144,18 @@ function applyAxleGrip(
  * Drive one car for one physics step (call right before `Engine.update`), as its design says
  * (`carDesignOf(body)`, `carSpec`). `controls` is `undefined` without an input (other players'
  * cars between server updates): the car coasts with its wheels straight. `speedFactor` scales the
- * car's top speed where it is (1 on road, `DIRT_SPEED_FACTOR` on dirt).
+ * car's top speed where it is (1 on road, `DIRT_SPEED_FACTOR` on dirt). `towed`: a trailer, driven
+ * with its car's controls but without an engine (it brakes and rolls down to speed like the car).
  */
-export function driveCar(body: Matter.Body, controls: CarControls | undefined, speedFactor: number, dtMs: number): void {
+export function driveCar(
+  body: Matter.Body, controls: CarControls | undefined, speedFactor: number, dtMs: number, towed = false,
+): void {
   const spec = carSpec(carDesignOf(body));
   const cos = Math.cos(body.angle);
   const sin = Math.sin(body.angle);
   const forward = body.velocity.x * cos + body.velocity.y * sin;
 
-  const change = forwardSpeedChange(forward, controls, spec.topSpeed * speedFactor, spec.power);
+  const change = forwardSpeedChange(forward, controls, spec.topSpeed * speedFactor, towed ? 0 : spec.power);
   // With every driven axle on the center of mass's line along the car, the engine force has no
   // turning effect: it goes in with the rest at the center (one force, so no rounding drift)
   const engineAtAxles = !spec.drivenOnCenterLine;

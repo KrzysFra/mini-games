@@ -1,5 +1,5 @@
 import { FONT_FAMILY, htmlInputStyle } from '@core/ui'
-import { CAR_DESIGN_NAMES } from '@shared/games/cars/designs'
+import { CAR_MODEL_NAMES } from '@shared/games/cars/designs'
 import type { PlayerColors } from '@shared/player-colors'
 import type { TestCarRow } from './TestCars'
 
@@ -126,7 +126,7 @@ export class TestCarsPanel {
 
     this.design = document.createElement('select')
     Object.assign(this.design.style, htmlInputStyle, { flex: '1', height: '32px', font: `18px ${FONT_FAMILY}` })
-    this.design.replaceChildren(new Option('design being edited', ''), ...CAR_DESIGN_NAMES.map(name => new Option(name, name)))
+    this.design.replaceChildren(new Option('design being edited', ''), ...CAR_MODEL_NAMES.map(name => new Option(name, name)))
     this.design.addEventListener('change', () => {
       this.actions.setDesign(this.design.value)
       this.design.blur()

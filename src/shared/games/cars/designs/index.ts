@@ -2,7 +2,8 @@
 import design0 from "./default.json";
 import design1 from "./pick-up.json";
 import design2 from "./sedan.json";
-import design3 from "./truck.json";
-import design4 from "./truck-trailer.json";
+import design3 from "./trailer.json";
+import design4 from "./truck.json";
+import design5 from "./truck-trailer.json";
 
-export const DESIGN_FILES: unknown[] = [design0, design1, design2, design3, design4];
+export const DESIGN_FILES: unknown[] = [design0, design1, design2, design3, design4, design5];

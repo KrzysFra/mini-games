@@ -15,6 +15,7 @@ import { spawnPoint } from "../src/shared/games/car-roquelike/map.js";
 import { OBSTACLE_KINDS, type ObstacleKind } from "../src/shared/games/car-roquelike/obstacles.js";
 import type { Room } from "colyseus";
 import type { CarRoquelikeSim } from "../src/server/games/car-roquelike/CarRoquelikeSim.js";
+import { carDesignOf } from "../src/shared/games/cars/designs.js";
 
 const GAME = "car-roquelike";
 
@@ -45,8 +46,34 @@ describe("car-roquelike room", () => {
     await room.waitForNextMessage();
     await room.waitForNextMessage();
     assert.strictEqual(room.state.phase, "playing");
+    // The car pick first: the round waits until everyone has picked
+    assert.strictEqual(room.state.carPicking, true);
+    client1.send("pickCar", { car: "default" });
+    client2.send("pickCar", { slot: 0, car: "truck-trailer" });
+    await room.waitForNextMessage();
+    await room.waitForNextMessage();
+    assert.strictEqual(room.state.carPicking, false);
     return { room, client1, client2 };
   };
+
+  it("drives the car each player picked", async () => {
+    const { room, client1, client2 } = await startGame();
+    assert.strictEqual(room.state.cars.get(client1.sessionId).model, "default");
+    const car2 = room.state.cars.get(client2.sessionId);
+    assert.strictEqual(car2.model, "truck-trailer");
+    const sim = (room as unknown as { activeGame: { world: CarWorld } }).activeGame;
+    assert.strictEqual(carDesignOf(sim.world.cars.get(client2.sessionId)).name, "truck");
+    assert.ok(sim.world.trailers.has(client2.sessionId), "with its trailer");
+  });
+
+  it("keeps a trailer behind its car through the running start, replicated", async () => {
+    const { room, client2 } = await startGame();
+    const car = room.state.cars.get(client2.sessionId);
+    for (let i = 0; i < 10; i++) await room.waitForNextSimulationTick();
+    assert.ok(room.state.carRoundTick < COUNTDOWN_TICKS, "still counting down");
+    assert.ok(Math.abs(car.tx - car.x) < 1e-3 && car.ty > car.y + 10, `straight behind (${car.x}, ${car.y}) → (${car.tx}, ${car.ty})`);
+    assert.ok(Math.abs(car.tvy - car.vy) < 1e-6, "moving with it");
+  });
 
   it("gives every player a car at its own spawn when the game starts", async () => {
     const { room, client1, client2 } = await startGame();

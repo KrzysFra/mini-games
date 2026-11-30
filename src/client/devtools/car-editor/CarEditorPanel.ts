@@ -13,7 +13,16 @@ export interface NumberField {
 }
 
 /** What the selection's section of the panel shows. */
-export type SelectionKind = 'none' | 'axle' | 'rect' | 'line' | 'polygon'
+export type SelectionKind = 'none' | 'axle' | 'hitch' | 'kingpin' | 'rect' | 'line' | 'polygon'
+
+/** What's being edited: a design, or a combination (a car towing a trailer, `CarCombinationSpec`). */
+export type DocumentKind = 'design' | 'combination'
+
+/** A row of the object list (the mode's axles and coupling points, or shapes). */
+export interface ObjectRow {
+  label: string
+  selected: boolean
+}
 
 /** What the panel asks the editor to do. */
 export interface CarEditorPanelActions {
@@ -26,10 +35,17 @@ export interface CarEditorPanelActions {
   setTestMap(name: string): void
   testCars: TestCarsPanelActions
   addAxle(): void
+  addHitch(): void
+  addKingpin(): void
+  /** Select the object list's row `index`. */
+  selectObject(index: number): void
   addShape(kind: 'rect' | 'line' | 'polygon'): void
   /** For the selection: 'delete', 'up', 'down', 'duplicate', 'mirror'. */
   selectionAction(action: 'delete' | 'up' | 'down' | 'duplicate' | 'mirror'): void
   newDesign(): void
+  newCombination(): void
+  /** Edit (load) the combination's car or trailer design. */
+  editPart(part: 'car' | 'trailer'): void
   load(name: string): void
   save(name: string): void
 }
@@ -68,6 +84,9 @@ const LINE_FIELDS: NumberField[] = [
   { key: 'shape.x2', label: 'x2', step: 0.5 },
   { key: 'shape.y2', label: 'y2', step: 0.5 },
 ]
+const HITCH_X: NumberField = { key: 'hitch.x', label: 'x', step: 0.5 }
+const KINGPIN_X: NumberField = { key: 'kingpin.x', label: 'x', step: 0.5 }
+const MAX_SWING: NumberField = { key: 'combo.maxAngle', label: 'max swing °', step: 1 }
 const STROKE_WIDTH: NumberField = { key: 'shape.strokeWidth', label: 'stroke width', step: 0.1 }
 const SLOT_OPTIONS: [string, string][] = [['', 'none'], ['border', 'border'], ['main', 'main'], ['accent', 'accent']]
 
@@ -99,6 +118,13 @@ export class CarEditorPanel {
   private shapeSection: HTMLDivElement
   private selectionFields: HTMLDivElement
   private selectionKind: SelectionKind | undefined
+  /** The mode's objects (click selects), under its add buttons. */
+  private objectList: HTMLDivElement
+  /** A design's fields, and a combination's (one of the two shows). */
+  private designFields: HTMLDivElement
+  private combinationFields: HTMLDivElement
+  private combinationStatus: HTMLDivElement
+  private documentKind: DocumentKind = 'design'
   private colorInputs: Record<keyof PlayerColors, HTMLInputElement>
   /** The design modes' part of the panel, and the Test cars mode's. */
   private designPart: HTMLDivElement
@@ -106,7 +132,11 @@ export class CarEditorPanel {
   /** Every number / select / checkbox field shown, by key (for `refresh`). */
   private fields = new Map<string, HTMLInputElement | HTMLSelectElement>()
 
-  constructor(container: HTMLElement, private actions: CarEditorPanelActions, colors: PlayerColors, mapNames: readonly string[], map: string) {
+  /** `hitchNames` / `kingpinNames`: the saved designs with a hitch / a kingpin (a combination's car / trailer). */
+  constructor(
+    container: HTMLElement, private actions: CarEditorPanelActions, colors: PlayerColors, mapNames: readonly string[], map: string,
+    hitchNames: readonly string[], kingpinNames: readonly string[],
+  ) {
     this.element = document.createElement('div')
     Object.assign(this.element.style, {
       position: 'absolute', right: '0', top: '0', height: '1080px', display: 'flex', alignItems: 'flex-start',
@@ -171,7 +201,11 @@ export class CarEditorPanel {
 
     this.axleSection = document.createElement('div')
     Object.assign(this.axleSection.style, { display: 'flex', flexDirection: 'column', gap: '6px' })
-    this.axleSection.append(heading('Axles'), row(button('+ Axle', () => this.actions.addAxle())))
+    this.axleSection.append(heading('Axles & coupling'), row(
+      button('+ Axle', () => this.actions.addAxle()),
+      button('+ Hitch', () => this.actions.addHitch()),
+      button('+ Kingpin', () => this.actions.addKingpin()),
+    ))
     this.shapeSection = document.createElement('div')
     Object.assign(this.shapeSection.style, { display: 'flex', flexDirection: 'column', gap: '6px' })
     this.shapeSection.append(heading('Shapes'), row(
@@ -179,8 +213,25 @@ export class CarEditorPanel {
       button('+ Line', () => this.actions.addShape('line')),
       button('+ Polygon', () => this.actions.addShape('polygon')),
     ))
+    this.objectList = document.createElement('div')
+    Object.assign(this.objectList.style, { display: 'flex', flexDirection: 'column', gap: '2px' })
     this.selectionFields = document.createElement('div')
     Object.assign(this.selectionFields.style, { display: 'flex', flexDirection: 'column', gap: '4px' })
+
+    // A combination: which car tows which trailer, how far it swings
+    this.combinationStatus = document.createElement('div')
+    Object.assign(this.combinationStatus.style, { minHeight: '22px', color: '#e0c068' })
+    const options = (names: readonly string[]): [string, string][] => names.map(name => [name, name])
+    this.combinationFields = document.createElement('div')
+    Object.assign(this.combinationFields.style, { display: 'flex', flexDirection: 'column', gap: '4px' })
+    this.combinationFields.append(
+      heading('Combination'),
+      this.slotField('combo.car', 'car (hitch)', options(hitchNames)),
+      this.slotField('combo.trailer', 'trailer (kingpin)', options(kingpinNames)),
+      this.numberField(MAX_SWING),
+      row(button('Edit car', () => this.actions.editPart('car')), button('Edit trailer', () => this.actions.editPart('trailer'))),
+      this.combinationStatus,
+    )
 
     this.mapSelect = document.createElement('select')
     Object.assign(this.mapSelect.style, htmlInputStyle, { flex: '1', height: '38px', font: `18px ${FONT_FAMILY}` })
@@ -191,11 +242,18 @@ export class CarEditorPanel {
     help.innerHTML = [
       'The design view (top left) and the test drive (behind it) run together: Gamepad 1 drives the car as it is being designed, Start puts it back on the spawn. In the design view the mouse wheel zooms, right or middle drag pans, F resets the view; drag its bottom right corner to resize it, the ◂ button collapses it. Ctrl+Z / Ctrl+Y undo / redo, H hides this panel.',
       '<b>Body & axles</b> (1): drag the dashed body\'s edges and corners to resize it (whole pixels, it stays centered), drag the center of mass (the quartered circle). Drag an axle along the car; drag the handle off its wheel to set the steering angle (to the left side: the wheels turn against the stick, for rear steering), click the steering wheel icon above it to turn steering on / off, drag the tip of the orange arrow to set its motor power. Delete removes the selected axle.',
+      'The list under the buttons has every axle and coupling point (Body & axles) or shape (Shapes): click one to select it.',
+      '<b>Coupling</b>: + Hitch gives the car a hitch (purple ring, on its rear axle: a fifth wheel), + Kingpin makes it a trailer (purple diamond: its coupling point, in place of a front axle). Drag them along the car (they snap onto axles; Alt: freely).',
+      '<b>Combinations</b> (New combination): one drivable unit, a car with a hitch towing a trailer with a kingpin (both saved designs), the trailer drawn over the car. Drag the purple wedge\'s edges (Shift: 15° steps) or type "max swing" for how far the trailer may swing either way. The two never collide; the trailer has no engine and brakes with its car. Edit car / Edit trailer load that design.',
       '<b>Shapes</b> (2): click a shape to select it, drag to move it. Drag its points: a rect\'s corners resize it, the handle off its front turns it (Shift: 15° steps); a polygon\'s vertices move, dragging an edge\'s middle adds a point, Alt+click a point removes it. Click the swatches above it to cycle its fill / outline color (none, border, main, accent). Points snap to half pixels; hold Alt to drag freely. Arrows nudge (Shift: 1), PageUp / PageDown change the drawing order, Ctrl+D duplicates, Ctrl+M adds a mirrored copy, Delete removes.',
       'Number labels can be dragged left / right to change their value.',
       '<b>Test cars</b> (3): see that mode.',
     ].join('<br><br>')
     Object.assign(help.style, { font: `16px ${FONT_FAMILY}`, color: '#9fb3bb', lineHeight: '1.3' })
+
+    this.designFields = document.createElement('div')
+    Object.assign(this.designFields.style, { display: 'flex', flexDirection: 'column', gap: '8px' })
+    this.designFields.append(carFields, this.axleSection, this.shapeSection, this.objectList, this.selectionFields)
 
     this.testCars = new TestCarsPanel(this.actions.testCars)
     this.designPart = document.createElement('div')
@@ -203,15 +261,14 @@ export class CarEditorPanel {
     this.designPart.append(
       heading('Car'),
       this.nameInput,
-      row(button('Save', () => this.actions.save(this.nameInput.value)), button('New', () => this.actions.newDesign())),
+      row(button('Save', () => this.actions.save(this.nameInput.value)), button('New', () => this.actions.newDesign()),
+        button('New combination', () => this.actions.newCombination())),
       row(this.designSelect, button('Load', () => this.designSelect.value && this.actions.load(this.designSelect.value))),
       this.status,
       heading('Preview colors'),
       colorRow,
-      carFields,
-      this.axleSection,
-      this.shapeSection,
-      this.selectionFields,
+      this.designFields,
+      this.combinationFields,
       help,
     )
     this.designHelp = help
@@ -290,13 +347,49 @@ export class CarEditorPanel {
     else this.designHelp.before(this.arenaBlock)
     this.axleSection.style.display = mode === 'physics' ? 'flex' : 'none'
     this.shapeSection.style.display = mode === 'shapes' ? 'flex' : 'none'
+    this.showDocument()
+  }
+
+  /** A design or a combination is being edited: its fields show (a combination has no Shapes mode). */
+  setDocumentKind(kind: DocumentKind) {
+    this.documentKind = kind
+    this.showDocument()
+  }
+
+  private showDocument() {
+    const combination = this.documentKind === 'combination'
+    this.designFields.style.display = combination ? 'none' : 'flex'
+    this.combinationFields.style.display = combination ? 'flex' : 'none'
+    this.modeTabs.physics.textContent = combination ? 'Combination' : 'Body & axles'
+    this.modeTabs.shapes.style.display = combination ? 'none' : ''
+    this.nameInput.placeholder = combination ? 'combination name (a-z 0-9 - _)' : 'car name (a-z 0-9 - _)'
+  }
+
+  /** Why the combination can't be driven ('' = it can). */
+  setCombinationStatus(text: string) {
+    this.combinationStatus.textContent = text
+  }
+
+  /** The mode's objects, as rows to click. */
+  showObjects(rows: readonly ObjectRow[]) {
+    this.objectList.replaceChildren(...rows.map((object, i) => {
+      const item = row()
+      item.textContent = object.label
+      Object.assign(item.style, {
+        padding: '3px 6px', cursor: 'pointer', flexWrap: 'nowrap', userSelect: 'none', whiteSpace: 'nowrap', overflow: 'hidden',
+        background: object.selected ? '#3a8f5c' : 'rgba(0, 0, 0, 0.2)', outline: object.selected ? '2px solid #e0c068' : 'none',
+      })
+      item.addEventListener('click', () => this.actions.selectObject(i))
+      return item
+    }))
   }
 
   /** Show the selected axle's or shape's fields (rebuilt when the kind changes), then every field's value. */
   showSelection(kind: SelectionKind, label: string) {
     if (kind !== this.selectionKind) {
       this.selectionKind = kind
-      for (const key of [...this.fields.keys()]) if (key.startsWith('axle.') || key.startsWith('shape.')) this.fields.delete(key)
+      const selectionKey = (key: string) => ['axle.', 'shape.', 'hitch.', 'kingpin.'].some(prefix => key.startsWith(prefix))
+      for (const key of [...this.fields.keys()]) if (selectionKey(key)) this.fields.delete(key)
       const title = heading(label)
       title.dataset.role = 'label'
       const children: HTMLElement[] = []
@@ -305,6 +398,8 @@ export class CarEditorPanel {
       if (kind === 'axle') {
         children.push(title, ...AXLE_FIELDS.slice(0, 3).map(f => this.numberField(f)), this.checkboxField('axle.steers', 'steers'),
           ...AXLE_FIELDS.slice(3).map(f => this.numberField(f)), row(action('Delete', 'delete', '#a04040')))
+      } else if (kind === 'hitch' || kind === 'kingpin') {
+        children.push(title, this.numberField(kind === 'hitch' ? HITCH_X : KINGPIN_X), row(action('Delete', 'delete', '#a04040')))
       } else if (kind !== 'none') {
         const numbers = kind === 'rect' ? RECT_FIELDS : kind === 'line' ? LINE_FIELDS : []
         children.push(
@@ -392,10 +487,10 @@ export class CarEditorPanel {
     return this.fieldRow(text, input).label
   }
 
-  private slotField(key: string, text: string): HTMLLabelElement {
+  private slotField(key: string, text: string, options: [string, string][] = SLOT_OPTIONS): HTMLLabelElement {
     const select = document.createElement('select')
     Object.assign(select.style, htmlInputStyle, { width: '150px', height: '32px', font: `18px ${FONT_FAMILY}` })
-    select.replaceChildren(...SLOT_OPTIONS.map(([value, name]) => new Option(name, value)))
+    select.replaceChildren(...options.map(([value, name]) => new Option(name, value)))
     select.addEventListener('change', () => {
       this.actions.setField(key, select.value)
       select.blur()

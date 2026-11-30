@@ -11,11 +11,16 @@ import { localPlayerId, slotInput, type GameInputLike, type LocalGameInput } fro
 /** Names of one car's fields in a predicted pose. */
 export interface PoseFields { x: string, y: string, angle: string }
 
+/** A player car's: with its trailer's (`tx` / `ty` / `ta`, if it tows one). */
+export interface SeatPoseFields extends PoseFields { tx: string, ty: string, ta: string }
+
 /**
  * Pose field names of each seat: the SDK takes the field set from the first pose, so it can't
  * follow cars coming and going; a fixed slot per seat can.
  */
-export const SEAT_FIELDS: readonly PoseFields[] = Array.from({ length: MAX_PLAYERS_PER_ROOM }, (_, seat) => ({ x: `x${seat}`, y: `y${seat}`, angle: `a${seat}` }))
+export const SEAT_FIELDS: readonly SeatPoseFields[] = Array.from({ length: MAX_PLAYERS_PER_ROOM }, (_, seat) => ({
+  x: `x${seat}`, y: `y${seat}`, angle: `a${seat}`, tx: `tx${seat}`, ty: `ty${seat}`, ta: `ta${seat}`,
+}))
 export const seatFields = (seat: number) => SEAT_FIELDS[seat % SEAT_FIELDS.length]
 
 /** Our connection's players (their ids), by controller slot. */

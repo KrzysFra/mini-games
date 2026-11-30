@@ -1,14 +1,13 @@
 import type { GameObjects, Scene } from 'phaser'
 import { CpuDriver, NavGrid, WAYPOINT_REACH } from '@shared/games/car-arena-race/CpuDriver'
 import type { ArenaMap } from '@shared/games/car-arena-race/map'
-import type { CarDesign } from '@shared/games/cars/car-design'
 import { NEUTRAL_INPUT, type CarInput } from '@shared/games/cars/controls'
-import { CAR_DESIGNS } from '@shared/games/cars/designs'
+import { CAR_MODELS, frontDesign, type CarModel } from '@shared/games/cars/designs'
 import { MAX_TEST_CARS, sanitizeTestCars, testCarColors } from '@shared/games/cars/test-car-setup'
 import { placeCar, readCar, removeCarBody, type CarPhysics } from '@shared/games/cars/world'
 import type { PlayerColors } from '@shared/player-colors'
 import { FONT_FAMILY } from '@core/ui'
-import { createCarShape } from '../../games/cars/carShape'
+import { createCarShape, createTrailerShape } from '../../games/cars/carShape'
 import {
   insertWaypoint, moveRoutePoint, nextTarget, removeWaypoint, routeHitAt, routeLegs, routePoints, startHeading,
   type Point, type TestCarRoute,
@@ -44,8 +43,10 @@ interface TestCar {
   target: number
   input: CarInput
   sprite: GameObjects.Container
+  /** Its trailer's sprite, if it's a combination (drawn over the car's). */
+  trailerSprite: GameObjects.Container | undefined
   /** The design and colors its body / sprite were built from (rebuilt when they change). */
-  builtFrom: CarDesign
+  builtFrom: CarModel
   builtColors: PlayerColors
 }
 
@@ -61,7 +62,7 @@ export class TestCars {
   private cars: TestCar[] = []
   private grid: NavGrid
   private mapName = ''
-  private editedDesign: CarDesign
+  private editedDesign: CarModel
   private overlay: GameObjects.Graphics
   private labels: GameObjects.Text[] = []
   private stepCount = 0
@@ -74,13 +75,13 @@ export class TestCars {
   /** The next click on the arena places a new car. */
   placing = false
 
-  constructor(private scene: Scene, private world: CarPhysics, design: CarDesign, private onChange: () => void) {
+  constructor(private scene: Scene, private world: CarPhysics, design: CarModel, private onChange: () => void) {
     this.editedDesign = design
     this.overlay = scene.add.graphics().setDepth(5)
   }
 
   get sprites(): GameObjects.Container[] {
-    return this.cars.map(car => car.sprite)
+    return this.cars.flatMap(car => (car.trailerSprite ? [car.sprite, car.trailerSprite] : [car.sprite]))
   }
 
   /** Every car's route, design and colors (for saving a setup). */
@@ -137,7 +138,7 @@ export class TestCars {
   }
 
   /** The design being edited changed: cars driving it are rebuilt where they are. */
-  setEditedDesign(design: CarDesign) {
+  setEditedDesign(design: CarModel) {
     this.editedDesign = design
     for (const car of this.cars) this.rebuild(car)
   }
@@ -189,7 +190,7 @@ export class TestCars {
   /** The selected cars' design: '' = the one being edited, else a saved design's name. */
   setDesign(name: string) {
     for (const car of this.selection) {
-      car.route = { ...car.route, design: CAR_DESIGNS[name] ? name : '' }
+      car.route = { ...car.route, design: CAR_MODELS[name] ? name : '' }
       this.rebuild(car)
     }
     this.changed()
@@ -256,6 +257,8 @@ export class TestCars {
     for (const car of this.cars) {
       const body = this.world.cars.get(car.id)
       if (body) car.sprite.setPosition(body.position.x, body.position.y).setRotation(body.angle)
+      const trailer = this.world.trailers.get(car.id)?.body
+      if (trailer) car.trailerSprite?.setPosition(trailer.position.x, trailer.position.y).setRotation(trailer.angle)
     }
     this.draw()
   }
@@ -335,7 +338,10 @@ export class TestCars {
   destroy() {
     this.overlay.destroy()
     for (const label of this.labels) label.destroy()
-    for (const car of this.cars) car.sprite.destroy()
+    for (const car of this.cars) {
+      car.sprite.destroy()
+      car.trailerSprite?.destroy()
+    }
   }
 
   // --- Internals
@@ -354,8 +360,8 @@ export class TestCars {
     return testCarColors(this.cars.length)
   }
 
-  private designOf(route: TestCarRoute): CarDesign {
-    return (route.design && CAR_DESIGNS[route.design]) || this.editedDesign
+  private designOf(route: TestCarRoute): CarModel {
+    return (route.design && CAR_MODELS[route.design]) || this.editedDesign
   }
 
   private createCar(route: TestCarRoute): TestCar {
@@ -366,7 +372,9 @@ export class TestCars {
       driver: undefined,
       target: 1,
       input: { ...NEUTRAL_INPUT },
-      sprite: createCarShape(this.scene, route.colors, design),
+      // The trailer after the car: drawn over it
+      sprite: createCarShape(this.scene, route.colors, frontDesign(design)),
+      trailerSprite: createTrailerShape(this.scene, route.colors, design),
       builtFrom: design,
       builtColors: route.colors,
     }
@@ -393,12 +401,15 @@ export class TestCars {
     car.builtFrom = design
     car.builtColors = car.route.colors
     car.sprite.destroy()
-    car.sprite = createCarShape(this.scene, car.route.colors, design)
+    car.trailerSprite?.destroy()
+    car.sprite = createCarShape(this.scene, car.route.colors, frontDesign(design))
+    car.trailerSprite = createTrailerShape(this.scene, car.route.colors, design)
   }
 
   private removeCar(car: TestCar) {
     removeCarBody(this.world, car.id)
     car.sprite.destroy()
+    car.trailerSprite?.destroy()
   }
 
   /** A route changed: a target past its end goes back to the start; a first waypoint is the target. */
@@ -413,7 +424,7 @@ export class TestCars {
   private carAt(at: Point): number | undefined {
     for (let i = this.cars.length - 1; i >= 0; i--) {
       const body = this.world.cars.get(this.cars[i].id)
-      const reach = this.cars[i].builtFrom.length / 2 + 4
+      const reach = frontDesign(this.cars[i].builtFrom).length / 2 + 4
       if (body && Math.hypot(body.position.x - at.x, body.position.y - at.y) <= reach) return i
     }
     return undefined
@@ -480,7 +491,7 @@ export class TestCars {
         const body = this.world.cars.get(car.id)
         if (body) {
           g.lineStyle(car === primary ? 3 : 2, 0xffffff, 0.9)
-          g.strokeCircle(body.position.x, body.position.y, car.builtFrom.length * 0.75)
+          g.strokeCircle(body.position.x, body.position.y, frontDesign(car.builtFrom).length * 0.75)
         }
       }
     }

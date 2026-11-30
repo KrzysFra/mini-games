@@ -41,6 +41,23 @@ export const Car = schema({
   vy: t.float32(),
   /** Angular velocity. */
   av: t.float32(),
+  /** The car model it's made from (a `CAR_MODELS` name; "" = the default car). */
+  model: t.string().default(""),
+  /**
+   * Car games: the car's player has picked its model in the car pick at the game's start
+   * (`car-pick.ts`; CPU cars and cars joining after the pick: always).
+   */
+  picked: t.boolean().default(false),
+  /**
+   * Its trailer's full physics state when the model is a combination (`TrailerSnapshot`, zeros
+   * otherwise): `readCarState` / `writeCarState` in `shared/games/cars/world.ts`.
+   */
+  tx: t.float32().default(0),
+  ty: t.float32().default(0),
+  ta: t.float32().default(0),
+  tvx: t.float32().default(0),
+  tvy: t.float32().default(0),
+  tav: t.float32().default(0),
   /**
    * The input the server last applied to this car (zeros when none). Clients predict other
    * players' cars with it until the next update.
@@ -215,6 +232,11 @@ export const GameSelectionRoomState = schema({
   obstacles: t.map(ObstacleCar),
   /** Car games (car-roquelike, car-arena-race): rounds played since the game started; goes up on every restart. */
   carRound: t.uint16().default(0),
+  /**
+   * Car games: the car pick at the game's start is on (`car-pick.ts`): the first round waits at
+   * tick 0 until every player's car is `picked`.
+   */
+  carPicking: t.boolean().default(false),
   /** Car games: ticks this round has run (countdown included); in car-roquelike it drives the destruction front. */
   carRoundTick: t.uint32().default(0),
   /**

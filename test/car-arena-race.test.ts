@@ -395,9 +395,9 @@ describe("car-arena-race", () => {
 
     /**
      * A `my_room` with two players (the second one with two local players), car-arena-race started;
-     * without CPUs unless `cpus`.
+     * without CPUs unless `cpus`. Every player picks the default car, unless not `pick`.
      */
-    const startGame = async (cpus = false) => {
+    const startGame = async (cpus = false, pick = true) => {
       const room = await colyseus.createRoom<GameSelectionRoomState>("my_room", {});
       const client1 = await colyseus.connectTo(room, { name: "Tester" });
       const client2 = await colyseus.connectTo(room, { name: "Tester2", localPlayers: [1, 2] });
@@ -410,8 +410,74 @@ describe("car-arena-race", () => {
       client2.send("setReady", { slot: 2, ready: true });
       for (let i = 0; i < 3; i++) await room.waitForNextMessage();
       assert.strictEqual(room.state.phase, "playing");
+      if (pick) {
+        client1.send("pickCar", { slot: 0, car: "default" });
+        client2.send("pickCar", { slot: 1, car: "default" });
+        client2.send("pickCar", { slot: 2, car: "default" });
+        for (let i = 0; i < 3; i++) await room.waitForNextMessage();
+        assert.strictEqual(room.state.carPicking, false, "everyone picked");
+      }
       return { room, client1, client2 };
     };
+
+    it("waits at the start until every player has picked a car (no lone trailers), CPUs driving the default", async () => {
+      const { room, client1, client2 } = await startGame(true, false);
+      const id1 = client1.sessionId;
+      const id2 = localPlayerId(client2.sessionId, 1);
+      const id3 = localPlayerId(client2.sessionId, 2);
+      assert.strictEqual(room.state.carPicking, true);
+      for (const [id, car] of room.state.cars) assert.strictEqual(car.picked, id.startsWith("cpu:"), id);
+
+      client1.send("pickCar", { slot: 0, car: "trailer" }); // a lone trailer isn't offered: ignored
+      client2.send("pickCar", { slot: 1, car: "truck" });
+      await room.waitForNextMessage();
+      await room.waitForNextMessage();
+      assert.strictEqual(room.state.cars.get(id1).picked, false);
+      assert.strictEqual(room.state.cars.get(id2).model, "truck");
+      for (let i = 0; i < 5; i++) await room.waitForNextSimulationTick();
+      assert.strictEqual(room.state.carRoundTick, 0, "the round waits");
+
+      client1.send("pickCar", { slot: 0, car: "sedan" });
+      client2.send("pickCar", { slot: 2, car: "default" });
+      await room.waitForNextMessage();
+      await room.waitForNextMessage();
+      assert.strictEqual(room.state.carPicking, false);
+      assert.strictEqual(room.state.cars.get(id1).model, "sedan");
+      assert.strictEqual(room.state.cars.get(id3).model, "default");
+      await room.waitForNextSimulationTick();
+      assert.ok(room.state.carRoundTick > 0, "the countdown runs");
+      client1.send("pickCar", { slot: 0, car: "truck" }); // too late: ignored
+      await room.waitForNextMessage();
+      assert.strictEqual(room.state.cars.get(id1).model, "sedan");
+    });
+
+    it("shows the car a player browses to in the game, until it picks", async () => {
+      const { room, client1 } = await startGame(false, false);
+      const car = room.state.cars.get(client1.sessionId);
+      client1.send("pickCar", { slot: 0, car: "truck", done: false });
+      await room.waitForNextMessage();
+      assert.strictEqual(car.model, "truck");
+      assert.strictEqual(car.picked, false, "only browsing");
+      client1.send("pickCar", { slot: 0, car: "sedan", done: false });
+      client1.send("pickCar", { slot: 0, car: "sedan" });
+      await room.waitForNextMessage();
+      await room.waitForNextMessage();
+      assert.deepStrictEqual([car.model, car.picked], ["sedan", true]);
+      client1.send("pickCar", { slot: 0, car: "truck", done: false }); // picked: no more changes
+      await room.waitForNextMessage();
+      assert.strictEqual(car.model, "sedan");
+    });
+
+    it("ends the pick when the last player who hadn't picked leaves", async () => {
+      const { room, client1, client2 } = await startGame(false, false);
+      client2.send("pickCar", { slot: 1, car: "default" });
+      client2.send("pickCar", { slot: 2, car: "default" });
+      await room.waitForNextMessage();
+      await room.waitForNextMessage();
+      assert.strictEqual(room.state.carPicking, true);
+      simOf(room).removePlayer(client1.sessionId);
+      assert.strictEqual(room.state.carPicking, false);
+    });
 
     it("starts every player's car on the spawn circle, each in its own seat", async () => {
       const { room, client1, client2 } = await startGame();

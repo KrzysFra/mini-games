@@ -1,17 +1,21 @@
 import { Scene, Scenes, type GameObjects, type Input, type Math as PMath } from 'phaser'
 import { ARENA_MAP_NAMES, arenaMap, DEFAULT_ARENA_MAP } from '@shared/games/car-arena-race/maps'
 import {
-  isDesignName, MAX_AXLES, MAX_SHAPES, MAX_SHAPE_COORDINATE, sanitizeCarDesign, type CarAxle, type CarDesign,
-  type CarShape, type ColorSlot, type Point,
+  DEFAULT_HITCH_ANGLE, isCombinationSpec, isDesignName, MAX_AXLES, MAX_SHAPES, MAX_SHAPE_COORDINATE,
+  sanitizeCarCombinationSpec, sanitizeCarDesign, type CarAxle, type CarCombinationSpec, type CarDesign, type CarShape,
+  type ColorSlot, type Point,
 } from '@shared/games/cars/car-design'
-import { DEFAULT_CAR_DESIGN } from '@shared/games/cars/designs'
+import {
+  CAR_DESIGN_NAMES, CAR_DESIGNS, combinationProblem, DEFAULT_CAR_DESIGN, DEFAULT_CAR_DESIGN_NAME, frontDesign,
+  isCombination, resolveCombination, type CarModel,
+} from '@shared/games/cars/designs'
 import { isSetupName, sanitizeTestCarSetup, type TestCarSetup } from '@shared/games/cars/test-car-setup'
 import { PLAYER_COLOR_SETS, type PlayerColors } from '@shared/player-colors'
 import { loadPlayerColors } from '@core/player-colors'
 import { FONT_FAMILY } from '@core/ui'
 import { drawCarDesign } from '../../games/cars/carShape'
 import { filesApi } from '../devFiles'
-import { CarEditorPanel, type EditMode, type SelectionKind } from './CarEditorPanel'
+import { CarEditorPanel, type EditMode, type ObjectRow, type SelectionKind } from './CarEditorPanel'
 import { CarTestDrive, TEST_DRIVE_SCENE } from './CarTestDrive'
 import type { SetupEntry, TestCarsAction } from './TestCarsPanel'
 import {
@@ -19,11 +23,12 @@ import {
   mirrorShape, moveAxle, moveCenterOfMass, moveShape, newShape, nextSlot, polygonMidpoints, powerAxleToward,
   removePolygonPoint, resizeBody, rotateHandlePoint, rotateRectToward, shapeAt, shapeDragOffset, shapeHandleAt,
   shapePoints, steerAxleToward, swatchAt, swatchPoints, toggleSteering, axlePoint, withBodySize, WHEEL_LENGTH,
+  hitchPoint, kingpinPoint, moveHitch, moveKingpin, withHitch, withKingpin, swingHandlePoints, swingToward, SWING_WEDGE_PX,
   WHEEL_WIDTH, type AxlePart,
 } from './designDrag'
 
 /** The dev server's design file route (`server/devtools/carDesigns.ts`). */
-const designs = filesApi<CarDesign>('/dev/car-designs')
+const designs = filesApi<CarDesign | CarCombinationSpec>('/dev/car-designs')
 /** The dev server's test car setup route (`server/devtools/testCarSetups.ts`). */
 const setups = filesApi<TestCarSetup>('/dev/test-car-setups')
 
@@ -74,20 +79,35 @@ const COLOR_WHEEL = 0x202020
 const COLOR_STEER = 0x4fd9d0
 const COLOR_POWER = 0xe08a3c
 const COLOR_MIDPOINT = 0x4fd97a
+const COLOR_COUPLING = 0xc77dff
 
-/** What the editor has selected: an axle (physics mode) or a shape (shapes mode). */
-type Selection = { kind: 'axle' | 'shape', index: number }
+/** What the editor has selected: an axle, the hitch or the kingpin (physics mode), or a shape (shapes mode). */
+type Selection = { kind: 'axle' | 'shape' | 'hitch' | 'kingpin', index: number }
+
+/** An undo step: the document as it was (a design, or a combination being edited). */
+interface Snapshot {
+  design: CarDesign
+  combination: CarCombinationSpec | undefined
+}
+
+/** The models driven for each combination being edited (one object per spec: the test drive rebuilds on a new one). */
+const combinationModels = new WeakMap<CarCombinationSpec, CarModel>()
 
 type Drag =
   | { kind: 'pan', screenX: number, screenY: number, centerX: number, centerY: number }
   | { kind: 'body', handle: readonly [number, number] }
   | { kind: 'com' }
+  | { kind: 'hitch' }
+  | { kind: 'kingpin' }
+  | { kind: 'swing' }
   | { kind: 'axle', index: number, part: Exclude<AxlePart, 'toggle'> }
   | { kind: 'shape', index: number, grab: Point, original: CarShape }
   | { kind: 'shapePoint', index: number, point: number }
   | { kind: 'rotate', index: number }
 
 const radians = (degrees: number) => degrees * Math.PI / 180
+const round = (value: number) => Math.round(value * 1000) / 1000
+const shapeName = (shape: CarShape) => (shape.kind === 'rect' ? 'Rect' : shape.kind === 'line' ? 'Line' : `Polygon (${shape.points.length} points)`)
 const degrees = (radians: number) => radians * 180 / Math.PI
 
 /** The modifier keys of a pointer event. */
@@ -115,8 +135,10 @@ export class CarEditor extends Scene {
   private design: CarDesign
   /** The design as last loaded / saved (JSON), for "unsaved changes". */
   private baseline: string
-  private undoStack: CarDesign[] = []
-  private redoStack: CarDesign[] = []
+  /** The combination being edited (its own file), else undefined: the design is. */
+  private combination: CarCombinationSpec | undefined
+  private undoStack: Snapshot[] = []
+  private redoStack: Snapshot[] = []
   private inset = { ...INSET_DEFAULT }
   private insetFrame: HTMLDivElement
   private collapseButton: HTMLButtonElement
@@ -133,6 +155,8 @@ export class CarEditor extends Scene {
   private center = { x: 0, y: 0 }
   private grid: GameObjects.Graphics
   private car: GameObjects.Graphics
+  /** A combination's trailer, its kingpin on the hitch (over the car). */
+  private trailerLayer: GameObjects.Graphics
   private overlay: GameObjects.Graphics
   private panel: CarEditorPanel
   private testDrive: CarTestDrive
@@ -145,6 +169,7 @@ export class CarEditor extends Scene {
     this.cameras.main.setBackgroundColor(COLOR_BACKGROUND)
     this.grid = this.add.graphics()
     this.car = this.add.graphics()
+    this.trailerLayer = this.add.graphics()
     this.overlay = this.add.graphics()
     this.input.mouse?.disableContextMenu()
 
@@ -176,15 +201,21 @@ export class CarEditor extends Scene {
       newDesign: () => this.newDesign(),
       load: name => void this.loadDesign(name),
       save: name => void this.saveDesign(name),
-    }, this.colors, ARENA_MAP_NAMES, this.testMapName)
+      addHitch: () => this.addCoupling('hitch'),
+      addKingpin: () => this.addCoupling('kingpin'),
+      selectObject: index => this.select(this.objects()[index]),
+      newCombination: () => this.newCombination(),
+      editPart: part => this.editPart(part),
+    }, this.colors, ARENA_MAP_NAMES, this.testMapName,
+    CAR_DESIGN_NAMES.filter(name => CAR_DESIGNS[name].hitch), CAR_DESIGN_NAMES.filter(name => CAR_DESIGNS[name].kingpin))
     this.restoreDraft()
 
-    this.scene.launch(TEST_DRIVE_SCENE, { map: arenaMap(this.testMapName), mapName: this.testMapName, design: this.design, colors: this.colors })
+    this.scene.launch(TEST_DRIVE_SCENE, { map: arenaMap(this.testMapName), mapName: this.testMapName, design: this.model, colors: this.colors })
     this.testDrive = this.scene.get(TEST_DRIVE_SCENE) as CarTestDrive
     // The arena's mouse (test car routes) is everywhere but the inset, and not while the design view drags
     this.testDrive.pointerBlocked = pointer => this.drag !== undefined || this.isOverInset(pointer)
     this.testDrive.onTestCarsChange = () => this.showTestCars()
-    this.testDrive.events.once(Scenes.Events.CREATE, () => this.testDrive.setCar(this.design, this.colors))
+    this.testDrive.events.once(Scenes.Events.CREATE, () => this.testDrive.setCar(this.model, this.colors))
     // The design view's inset is drawn over the test drive
     this.scene.moveAbove(TEST_DRIVE_SCENE)
     this.createInsetFrame()
@@ -214,8 +245,28 @@ export class CarEditor extends Scene {
     void this.refreshSetups()
   }
 
+  /** What's being edited and saved: the combination, else the design. */
+  private get document(): CarDesign | CarCombinationSpec {
+    return this.combination ?? this.design
+  }
+
   private get dirty(): boolean {
-    return JSON.stringify(this.design) !== this.baseline
+    return JSON.stringify(this.document) !== this.baseline
+  }
+
+  /**
+   * What the test drive drives: the design, or the combination (its saved designs; one that can't be
+   * built drives its car alone, or the design last edited).
+   */
+  private get model(): CarModel {
+    const spec = this.combination
+    if (!spec) return this.design
+    let model = combinationModels.get(spec)
+    if (!model) {
+      model = resolveCombination(spec) ?? CAR_DESIGNS[spec.car] ?? this.design
+      combinationModels.set(spec, model)
+    }
+    return model
   }
 
   // --- Views and camera
@@ -327,7 +378,8 @@ export class CarEditor extends Scene {
   }
 
   private setMode(mode: EditMode) {
-    if (mode === this.mode) return
+    // A combination has no shapes of its own
+    if (mode === this.mode || (mode === 'shapes' && this.combination)) return
     this.mode = mode
     this.selection = undefined
     this.panel.setMode(mode)
@@ -439,7 +491,7 @@ export class CarEditor extends Scene {
 
   /** Remember the design as it is now for undo (before a change). */
   private pushHistory() {
-    this.undoStack.push(this.design)
+    this.undoStack.push(this.snapshot())
     if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift()
     this.redoStack = []
   }
@@ -463,15 +515,40 @@ export class CarEditor extends Scene {
     this.dragPushed = true
   }
 
+  /** Make `next` the combination being edited (sanitized), like `apply`. */
+  private applyCombination(next: CarCombinationSpec, live = false): boolean {
+    const spec = sanitizeCarCombinationSpec({ ...next, name: WORKING_NAME })
+    if (!spec) return false
+    if (!live) this.pushHistory()
+    this.combination = spec
+    this.changed()
+    return true
+  }
+
+  private snapshot(): Snapshot {
+    return { design: this.design, combination: this.combination }
+  }
+
+  private restore(snapshot: Snapshot) {
+    this.design = snapshot.design
+    this.combination = snapshot.combination
+    this.panel.setDocumentKind(this.combination ? 'combination' : 'design')
+    this.changed()
+  }
+
   /** After any change: keep the selection valid, save the draft, update the views and the panel. */
   private changed(designChanged = true) {
     const { selection } = this
     if (selection) {
-      const count = selection.kind === 'axle' ? this.design.axles.length : this.design.shapes.length
-      if (selection.index >= count) this.selection = undefined
+      const count = selection.kind === 'axle' ? this.design.axles.length
+        : selection.kind === 'shape' ? this.design.shapes.length
+          : this.design[selection.kind] ? 1 : 0
+      if (this.combination || selection.index >= count) this.selection = undefined
     }
     if (designChanged) this.saveDraft()
-    this.testDrive?.setCar(this.design, this.colors)
+    this.testDrive?.setCar(this.model, this.colors)
+    const problem = this.combination ? combinationProblem(this.combination) : undefined
+    this.panel.setCombinationStatus(problem ? `Can't drive it: ${problem}` : '')
     this.showSelection()
     this.panel.setStatus(this.dirty ? 'Unsaved changes' : '')
     this.redraw()
@@ -480,22 +557,22 @@ export class CarEditor extends Scene {
   private undo() {
     const previous = this.undoStack.pop()
     if (!previous) return
-    this.redoStack.push(this.design)
-    this.design = previous
-    this.changed()
+    this.redoStack.push(this.snapshot())
+    this.restore(previous)
   }
 
   private redo() {
     const next = this.redoStack.pop()
     if (!next) return
-    this.undoStack.push(this.design)
-    this.design = next
-    this.changed()
+    this.undoStack.push(this.snapshot())
+    this.restore(next)
   }
 
   private saveDraft() {
     try {
-      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ name: this.panel.name, design: this.design, baseline: this.baseline }))
+      sessionStorage.setItem(DRAFT_KEY, JSON.stringify({
+        name: this.panel.name, design: this.design, combination: this.combination, baseline: this.baseline,
+      }))
     } catch { /* storage unavailable */ }
   }
 
@@ -505,8 +582,10 @@ export class CarEditor extends Scene {
       const design = sanitizeCarDesign({ ...draft?.design, name: WORKING_NAME })
       if (!design) return
       this.design = design
-      this.baseline = typeof draft.baseline === 'string' ? draft.baseline : JSON.stringify(design)
+      this.combination = sanitizeCarCombinationSpec({ ...draft.combination, name: WORKING_NAME })
+      this.baseline = typeof draft.baseline === 'string' ? draft.baseline : JSON.stringify(this.document)
       this.panel.setName(typeof draft.name === 'string' ? draft.name : '')
+      this.panel.setDocumentKind(this.combination ? 'combination' : 'design')
     } catch { /* nothing (valid) stored */ }
   }
 
@@ -536,11 +615,52 @@ export class CarEditor extends Scene {
   private showSelection() {
     const axle = this.selectedAxle
     const shape = this.selectedShape
-    const kind: SelectionKind = axle ? 'axle' : shape ? shape.kind : 'none'
+    const coupling = this.selection?.kind === 'hitch' || this.selection?.kind === 'kingpin' ? this.selection.kind : undefined
+    const kind: SelectionKind = axle ? 'axle' : shape ? shape.kind : coupling ?? 'none'
     const label = axle ? `Axle ${this.selection.index + 1}`
-      : shape ? `${shape.kind === 'rect' ? 'Rect' : shape.kind === 'line' ? 'Line' : `Polygon (${shape.points.length} points)`} ${this.selection.index + 1}`
-        : this.mode === 'physics' ? 'No axle selected' : 'No shape selected'
+      : shape ? `${shapeName(shape)} ${this.selection.index + 1}`
+        : coupling === 'hitch' ? 'Hitch' : coupling === 'kingpin' ? 'Kingpin'
+          : this.mode === 'physics' ? 'Nothing selected' : 'No shape selected'
     this.panel.showSelection(kind, label)
+    this.showObjects()
+  }
+
+  /** The mode's objects, in the object list's order: the axles, hitch and kingpin, or the shapes. */
+  private objects(): Selection[] {
+    const { design } = this
+    if (this.combination) return []
+    if (this.mode === 'shapes') return design.shapes.map((_, index) => ({ kind: 'shape', index }))
+    if (this.mode !== 'physics') return []
+    const objects: Selection[] = design.axles.map((_, index) => ({ kind: 'axle', index }))
+    if (design.hitch) objects.push({ kind: 'hitch', index: 0 })
+    if (design.kingpin) objects.push({ kind: 'kingpin', index: 0 })
+    return objects
+  }
+
+  /** The object list: each object with a short summary, the selected one highlighted. */
+  private showObjects() {
+    const { design, selection } = this
+    const rows: ObjectRow[] = this.objects().map(object => {
+      const selected = selection?.kind === object.kind && selection.index === object.index
+      const n = object.index + 1
+      switch (object.kind) {
+        case 'axle': {
+          const axle = design.axles[object.index]
+          const parts = [`Axle ${n}`, `x ${round(axle.x)}`]
+          if (axle.steers) parts.push(`steers ${Math.round(degrees(axle.steerAngle))}°`)
+          if (axle.power > 0) parts.push(`power ${round(axle.power)}`)
+          return { label: parts.join(' · '), selected }
+        }
+        case 'hitch': return { label: `Hitch · x ${round(design.hitch.x)}`, selected }
+        case 'kingpin': return { label: `Kingpin · x ${round(design.kingpin.x)}`, selected }
+        case 'shape': {
+          const shape = design.shapes[object.index]
+          const paint = [shape.fill && `fill ${shape.fill}`, shape.stroke && `outline ${shape.stroke}`].filter(Boolean)
+          return { label: [`${shapeName(shape)} ${n}`, ...paint].join(' · '), selected }
+        }
+      }
+    })
+    this.panel.showObjects(rows)
   }
 
   // --- The panel's fields
@@ -551,6 +671,11 @@ export class CarEditor extends Scene {
       case 'length': case 'width': case 'density': case 'topSpeed': return design[key]
       case 'comX': return design.centerOfMass.x
       case 'comY': return design.centerOfMass.y
+      case 'hitch.x': return design.hitch?.x
+      case 'kingpin.x': return design.kingpin?.x
+      case 'combo.car': return this.combination?.car
+      case 'combo.trailer': return this.combination?.trailer
+      case 'combo.maxAngle': return this.combination ? degrees(this.combination.maxAngle) : undefined
     }
     const [group, field] = key.split('.')
     if (group === 'axle') {
@@ -573,6 +698,14 @@ export class CarEditor extends Scene {
       case 'density': case 'topSpeed': this.apply({ ...design, [key]: value }, live); return
       case 'comX': this.apply({ ...design, centerOfMass: { ...design.centerOfMass, x: value as number } }, live); return
       case 'comY': this.apply({ ...design, centerOfMass: { ...design.centerOfMass, y: value as number } }, live); return
+      case 'hitch.x': if (design.hitch) this.apply({ ...design, hitch: { x: value as number } }, live); return
+      case 'kingpin.x': if (design.kingpin) this.apply({ ...design, kingpin: { x: value as number } }, live); return
+      case 'combo.car': case 'combo.trailer':
+        if (this.combination) this.applyCombination({ ...this.combination, [key.slice('combo.'.length)]: value as string }, live)
+        return
+      case 'combo.maxAngle':
+        if (this.combination) this.applyCombination({ ...this.combination, maxAngle: radians(value as number) }, live)
+        return
     }
     const [group, field] = key.split('.')
     if (group === 'axle') {
@@ -619,9 +752,23 @@ export class CarEditor extends Scene {
     }
   }
 
+  /** Give the design a hitch / kingpin (if it has none) and select it. */
+  private addCoupling(kind: 'hitch' | 'kingpin') {
+    if (this.combination) return
+    if (!this.design[kind]) this.apply(kind === 'hitch' ? withHitch(this.design, true) : withKingpin(this.design, true))
+    this.setMode('physics')
+    this.select({ kind, index: 0 })
+  }
+
   private selectionAction(action: 'delete' | 'up' | 'down' | 'duplicate' | 'mirror') {
     const { selection } = this
     if (!selection) return
+    if (selection.kind === 'hitch' || selection.kind === 'kingpin') {
+      if (action !== 'delete') return
+      this.apply(selection.kind === 'hitch' ? withHitch(this.design, false) : withKingpin(this.design, false))
+      this.select(undefined)
+      return
+    }
     if (selection.kind === 'axle') {
       if (action !== 'delete') return
       if (this.design.axles.length <= 1) { this.panel.setStatus('A car needs at least one axle'); return }
@@ -670,23 +817,49 @@ export class CarEditor extends Scene {
     this.startEditing({ ...DEFAULT_CAR_DESIGN, name: WORKING_NAME }, '')
   }
 
-  /** Edit this design from now on, as saved / loaded (no unsaved changes, a fresh undo history). */
-  private startEditing(design: CarDesign, name: string) {
-    this.design = sanitizeCarDesign({ ...design, name: WORKING_NAME })
-    this.baseline = JSON.stringify(this.design)
+  /** A new combination: the first saved designs with a hitch and with a kingpin. */
+  private newCombination() {
+    if (!this.confirmDiscard()) return
+    const car = CAR_DESIGN_NAMES.find(name => CAR_DESIGNS[name].hitch) ?? DEFAULT_CAR_DESIGN_NAME
+    const trailer = CAR_DESIGN_NAMES.find(name => CAR_DESIGNS[name].kingpin && name !== car) ?? DEFAULT_CAR_DESIGN_NAME
+    this.startEditing({ name: WORKING_NAME, kind: 'combination', car, trailer, maxAngle: DEFAULT_HITCH_ANGLE }, '')
+  }
+
+  /** Load the combination's car or trailer design to edit it. */
+  private editPart(part: 'car' | 'trailer') {
+    const name = this.combination?.[part]
+    if (name) void this.loadDesign(name)
+  }
+
+  /**
+   * Edit this design or combination from now on, as saved / loaded (no unsaved changes, a fresh undo
+   * history). A combination keeps the design last edited for when a design is loaded again.
+   */
+  private startEditing(document: CarDesign | CarCombinationSpec, name: string) {
+    if (isCombinationSpec(document)) {
+      this.combination = sanitizeCarCombinationSpec({ ...document, name: WORKING_NAME })
+      if (this.mode === 'shapes') this.setMode('physics')
+    } else {
+      this.combination = undefined
+      this.design = sanitizeCarDesign({ ...document, name: WORKING_NAME })
+    }
+    this.panel.setDocumentKind(this.combination ? 'combination' : 'design')
+    this.baseline = JSON.stringify(this.document)
     this.undoStack = []
     this.redoStack = []
     this.selection = undefined
     this.panel.setName(name)
+    this.resetView()
     this.changed()
   }
 
   private async loadDesign(name: string) {
     if (!this.confirmDiscard()) return
     try {
-      const design = sanitizeCarDesign(await designs.load(name))
-      if (!design) throw new Error('not a valid car design')
-      this.startEditing(design, name)
+      const raw = await designs.load(name)
+      const document = isCombinationSpec(raw) ? sanitizeCarCombinationSpec(raw) : sanitizeCarDesign(raw)
+      if (!document) throw new Error('not a valid car design or combination')
+      this.startEditing(document, name)
       this.panel.setStatus(`Loaded "${name}"`)
     } catch (error) {
       this.panel.setStatus(`Can't load "${name}": ${(error as Error).message}`)
@@ -696,7 +869,7 @@ export class CarEditor extends Scene {
   private async saveDesign(name: string) {
     if (!isDesignName(name)) { this.panel.setStatus('Name it first (a-z, 0-9, - and _)'); return }
     try {
-      const saved = await designs.save(name, { ...this.design, name })
+      const saved = await designs.save(name, { ...this.document, name })
       this.startEditing(saved, name)
       this.panel.setStatus(`Saved "${name}"`)
       await this.refreshDesignNames()
@@ -716,7 +889,9 @@ export class CarEditor extends Scene {
     const at = this.worldPoint(pointer)
     const { alt } = modifiers(pointer)
     this.dragPushed = false
-    if (this.mode === 'physics') this.pointerDownPhysics(at)
+    if (this.combination) {
+      if (this.swingHandleAt(at)) this.drag = { kind: 'swing' }
+    } else if (this.mode === 'physics') this.pointerDownPhysics(at)
     else if (this.mode === 'shapes') this.pointerDownShapes(at, alt)
     this.updateCursor(at)
   }
@@ -733,6 +908,12 @@ export class CarEditor extends Scene {
       this.select({ kind: 'axle', index })
       if (part === 'toggle') this.apply(toggleSteering(design, index))
       else this.drag = { kind: 'axle', index, part }
+      return
+    }
+    const coupling = this.couplingAt(at)
+    if (coupling) {
+      this.select({ kind: coupling, index: 0 })
+      this.drag = { kind: coupling }
       return
     }
     if (Math.hypot(at.x - design.centerOfMass.x, at.y - design.centerOfMass.y) <= grab) {
@@ -754,6 +935,27 @@ export class CarEditor extends Scene {
       return
     }
     this.select(undefined)
+  }
+
+  /** Whether the pointer is on one of a combination's swing wedge edge handles. */
+  private swingHandleAt(at: Point): boolean {
+    const hitch = this.combinationCar()?.hitch
+    if (!hitch || !this.combination) return false
+    const grab = GRAB_PX / this.zoom
+    return swingHandlePoints(hitch.x, this.combination.maxAngle, this.zoom)
+      .some(point => Math.hypot(point.x - at.x, point.y - at.y) <= grab)
+  }
+
+  /** The combination's car design (shown at the origin), if it exists. */
+  private combinationCar(): CarDesign | undefined {
+    return this.combination ? CAR_DESIGNS[this.combination.car] : undefined
+  }
+
+  /** The hitch or kingpin under the pointer (Body & axles mode). */
+  private couplingAt(at: Point): 'hitch' | 'kingpin' | undefined {
+    const grab = GRAB_PX / this.zoom
+    const near = (point: Point | undefined) => point !== undefined && Math.hypot(point.x - at.x, point.y - at.y) <= grab
+    return near(hitchPoint(this.design)) ? 'hitch' : near(kingpinPoint(this.design)) ? 'kingpin' : undefined
   }
 
   private pointerDownShapes(at: Point, alt: boolean) {
@@ -814,6 +1016,15 @@ export class CarEditor extends Scene {
         return
       case 'body': this.applyDrag(resizeBody(design, drag.handle, at)); break
       case 'com': this.applyDrag(moveCenterOfMass(design, at, alt)); break
+      case 'hitch': this.applyDrag(moveHitch(design, at.x, alt)); break
+      case 'kingpin': this.applyDrag(moveKingpin(design, at.x, alt)); break
+      case 'swing': {
+        const hitch = this.combinationCar()?.hitch
+        if (!hitch || !this.combination) break
+        this.applyCombination({ ...this.combination, maxAngle: swingToward(hitch.x, at, shift) }, this.dragPushed)
+        this.dragPushed = true
+        break
+      }
       case 'axle':
         if (drag.part === 'axle') this.applyDrag(moveAxle(design, drag.index, at.x, alt))
         else if (drag.part === 'steer') this.applyDrag(steerAxleToward(design, drag.index, at, shift))
@@ -845,9 +1056,12 @@ export class CarEditor extends Scene {
     let hit: boolean
     if (this.drag) {
       hit = true
+    } else if (this.combination) {
+      hit = this.swingHandleAt(at)
     } else if (this.mode === 'physics') {
       const grab = GRAB_PX / zoom
       hit = design.axles.some(axle => axlePartAt(design, axle, at, zoom) !== undefined)
+        || this.couplingAt(at) !== undefined
         || Math.hypot(at.x - design.centerOfMass.x, at.y - design.centerOfMass.y) <= grab
         || BODY_HANDLES.some(handle => {
           const point = bodyHandlePoint(design, handle)
@@ -909,6 +1123,10 @@ export class CarEditor extends Scene {
     if (shape) this.apply(this.replaceShape(this.selection.index, moveShape(shape, dx, dy)))
     const axle = this.selectedAxle
     if (axle && dx !== 0) this.apply(this.replaceAxle({ ...axle, x: axle.x + dx }))
+    const coupling = this.selection?.kind
+    if ((coupling === 'hitch' || coupling === 'kingpin') && this.design[coupling] && dx !== 0) {
+      this.apply({ ...this.design, [coupling]: { x: this.design[coupling].x + dx } })
+    }
   }
 
   // --- Drawing
@@ -916,11 +1134,45 @@ export class CarEditor extends Scene {
   private redraw() {
     if (!this.overlay) return
     this.drawGrid()
+    this.overlay.clear()
+    if (this.combination) {
+      this.drawCombination()
+      return
+    }
+    this.trailerLayer.clear()
     drawCarDesign(this.car, this.design, this.colors)
     this.car.setAlpha(this.mode === 'physics' ? 0.55 : 1)
-    this.overlay.clear()
     this.drawPhysics(this.mode === 'physics')
     if (this.mode === 'shapes') this.drawShapeGizmos()
+  }
+
+  /**
+   * A combination: its car at the origin, its trailer over it with the kingpin on the hitch, straight
+   * behind; the swing wedge (how far the trailer may swing either way) with its edge handles.
+   */
+  private drawCombination() {
+    const model = this.model
+    const car = frontDesign(model)
+    drawCarDesign(this.car, car, this.colors)
+    this.car.setAlpha(1)
+    if (isCombination(model)) {
+      drawCarDesign(this.trailerLayer, model.trailer, this.colors, { x: car.hitch.x - model.trailer.kingpin.x, y: 0 })
+      this.trailerLayer.setAlpha(1)
+    } else {
+      this.trailerLayer.clear()
+    }
+    if (!car.hitch) return
+    const g = this.overlay
+    const px = 1 / this.zoom
+    const { maxAngle } = this.combination
+    const r = SWING_WEDGE_PX * px
+    g.fillStyle(COLOR_COUPLING, 0.2).slice(car.hitch.x, 0, r, Math.PI - maxAngle, Math.PI + maxAngle).fillPath()
+    g.lineStyle(1.5 * px, COLOR_COUPLING)
+    for (const point of swingHandlePoints(car.hitch.x, maxAngle, this.zoom)) {
+      g.lineBetween(car.hitch.x, 0, point.x, point.y)
+      this.circleHandle(point, COLOR_COUPLING)
+    }
+    this.drawHitch(car.hitch.x, 1, false)
   }
 
   private drawGrid() {
@@ -1017,6 +1269,8 @@ export class CarEditor extends Scene {
       g.lineBetween(t.x - r * 0.75, t.y, t.x + r * 0.75, t.y).lineBetween(t.x, t.y, t.x, t.y + r * 0.75)
     })
 
+    this.drawCoupling(alpha)
+
     // The center of mass: a quartered circle
     const com = design.centerOfMass
     const r = 7 * px
@@ -1027,6 +1281,28 @@ export class CarEditor extends Scene {
     g.lineStyle(1.5 * px, 0x000000, alpha).strokeCircle(com.x, com.y, r)
 
     if (active) for (const handle of BODY_HANDLES) this.handle(bodyHandlePoint(design, handle))
+  }
+
+  /** The hitch (a ring) and the kingpin (a diamond), both on the centerline; the selected one outlined. */
+  private drawCoupling(alpha: number) {
+    const { hitch, kingpin } = this.design
+    if (hitch) this.drawHitch(hitch.x, alpha, this.selection?.kind === 'hitch')
+    if (kingpin) {
+      const g = this.overlay
+      const px = 1 / this.zoom
+      const s = 7 * px
+      const points = [{ x: kingpin.x + s, y: 0 }, { x: kingpin.x, y: s }, { x: kingpin.x - s, y: 0 }, { x: kingpin.x, y: -s }]
+      g.fillStyle(COLOR_COUPLING, alpha).fillPoints(points as PMath.Vector2[], true)
+      const selected = this.selection?.kind === 'kingpin'
+      g.lineStyle((selected ? 3 : 1.5) * px, selected ? COLOR_SELECTED : 0x000000, alpha).strokePoints(points as PMath.Vector2[], true, true)
+    }
+  }
+
+  private drawHitch(x: number, alpha: number, selected: boolean) {
+    const g = this.overlay
+    const px = 1 / this.zoom
+    g.fillStyle(0x000000, alpha).fillCircle(x, 0, 7 * px)
+    g.lineStyle(3 * px, selected ? COLOR_SELECTED : COLOR_COUPLING, alpha).strokeCircle(x, 0, 6 * px)
   }
 
   private drawWheel(at: Point, angle: number, color: number, alpha: number, outline: number) {

@@ -1,6 +1,7 @@
 import type { InputAPI, StepContext } from "colyseus";
 import type { CarInput } from "../../../shared/games/cars/controls.js";
-import { readCar } from "../../../shared/games/cars/world.js";
+import { readCar, readCarState } from "../../../shared/games/cars/world.js";
+import { CAR_MODELS, carModel } from "../../../shared/games/cars/designs.js";
 import {
   addCar, clearObstacles, createCarWorld, destroyCarWorld, maintainRoad, removeCar, runningStartPose,
   spawnObstacles, stepCarRound, type CarWorld,
@@ -12,7 +13,7 @@ import { WIN_FADE_TICKS, WIN_TEXT_TICKS } from "../../../shared/games/car-roquel
 import {
   Car, ObstacleCar, type GameInput, type GameSelectionRoomState,
 } from "../../rooms/schema/MiniGameRoomState.js";
-import { freeSeat, takeCarInputs } from "../cars/playerCars.js";
+import { endCarPickIfDone, freeSeat, takeCarInputs } from "../cars/playerCars.js";
 import type { ServerMiniGame } from "../types.js";
 
 /**
@@ -20,6 +21,9 @@ import type { ServerMiniGame } from "../types.js";
  * Every tick it applies one input per player, steps the shared round (countdown, physics,
  * destruction front), and writes each car's state to `state.cars` (which clients adopt for
  * prediction). Cars caught by the front are eliminated; the last one left wins (`checkRoundEnd`), then the round restarts.
+ *
+ * The game starts with the car pick (`car-pick.ts`): the first round waits at tick 0 (no input,
+ * physics or front) until every player has picked a car (`pickCar`).
  */
 export class CarRoquelikeSim implements ServerMiniGame {
   private world: CarWorld = createCarWorld();
@@ -37,11 +41,13 @@ export class CarRoquelikeSim implements ServerMiniGame {
     this.roadStyle = roadStyleFor(state.gameSettings.get("car-roquelike"));
     state.carRound = 0;
     state.carRoundTick = 0;
+    state.carPicking = true;
     this.clearWinner();
     this.newRoad();
     for (const sessionId of state.players.keys()) {
       this.addPlayer(sessionId);
     }
+    this.checkPickDone();
   }
 
   addPlayer(sessionId: string) {
@@ -50,7 +56,11 @@ export class CarRoquelikeSim implements ServerMiniGame {
     const seat = freeSeat(this.state.cars);
     // Joining during the running start: alongside the others (later, where they took over)
     const body = addCar(this.world, sessionId, seat, runningStartPose(seat, this.state.roadSeed, this.state.carRoundTick));
-    this.state.cars.set(sessionId, new Car({ ...readCar(body), inX: 0, inY: 0, inButtons: 0, seat }));
+    // Sandbox CPU drivers, and players joining once the pick is over, drive the default car
+    const picked = !!this.state.players.get(sessionId)?.cpu || !this.state.carPicking;
+    const car = new Car({ ...readCar(body), picked, inX: 0, inY: 0, inButtons: 0, seat });
+    readCarState(this.world, sessionId, car);
+    this.state.cars.set(sessionId, car);
     this.roundCars = Math.max(this.roundCars, this.state.cars.size);
   }
 
@@ -58,10 +68,37 @@ export class CarRoquelikeSim implements ServerMiniGame {
     removeCar(this.world, sessionId);
     this.inputs.delete(sessionId);
     this.state.cars.delete(sessionId);
+    this.checkPickDone();
     this.checkRoundEnd();
   }
 
+  /**
+   * A player's car choice (a `CAR_MODELS` name): its car is re-placed as that model, and picked for good
+   * with `done`. Only during the pick, until the player has picked.
+   */
+  pickCar(id: string, model: string, done = true) {
+    const car = this.state.cars.get(id);
+    if (!this.state.carPicking || !car || car.picked || !Object.hasOwn(CAR_MODELS, model)) { return; }
+    car.picked = done;
+    if (car.model === model) { this.checkPickDone(); return; }
+    car.model = model;
+    const pose = runningStartPose(car.seat, this.state.roadSeed, this.state.carRoundTick);
+    addCar(this.world, id, car.seat, pose, carModel(model));
+    readCarState(this.world, id, car);
+    this.checkPickDone();
+  }
+
+  /** The pick is over once every car is picked (`endCarPickIfDone`): the round's countdown starts. */
+  private checkPickDone() {
+    endCarPickIfDone(this.state);
+  }
+
   step(ctx: StepContext, inputs: InputAPI<GameInput>) {
+    // The car pick: everything waits (the inputs are still taken, so their acks advance)
+    if (this.state.carPicking) {
+      takeCarInputs(this.state, inputs, this.inputs, () => false);
+      return;
+    }
     // Eliminated cars (out of the world) get no input
     takeCarInputs(this.state, inputs, this.inputs, this.isDriving);
 
@@ -76,9 +113,9 @@ export class CarRoquelikeSim implements ServerMiniGame {
       const car = this.state.cars.get(sessionId);
       if (car) { car.eliminated = true; }
     }
-    for (const [sessionId, body] of this.world.cars) {
+    for (const sessionId of this.world.cars.keys()) {
       const car = this.state.cars.get(sessionId);
-      if (car) { readCar(body, car); }
+      if (car) { readCarState(this.world, sessionId, car); }
     }
     this.syncObstacles();
 
@@ -103,15 +140,20 @@ export class CarRoquelikeSim implements ServerMiniGame {
   }
 
   /**
-   * Jump the round to `roundTick` (tests skip the countdown with it): the front follows from the
-   * tick, and every car is put where the running start has it by then.
+   * Jump the round to `roundTick` (tests skip the car pick, unpicked cars keeping theirs, and the
+   * countdown with it): the front follows from the tick, and every car is put where the running
+   * start has it by then.
    */
   setRoundTick(roundTick: number) {
+    this.state.carPicking = false;
     this.state.carRoundTick = roundTick;
     // (a copy of the ids: addCar re-inserts each one)
     for (const sessionId of [...this.world.cars.keys()]) {
       const car = this.state.cars.get(sessionId);
-      if (car) { readCar(addCar(this.world, sessionId, car.seat, runningStartPose(car.seat, this.state.roadSeed, roundTick)), car); }
+      if (car) {
+        addCar(this.world, sessionId, car.seat, runningStartPose(car.seat, this.state.roadSeed, roundTick), carModel(car.model));
+        readCarState(this.world, sessionId, car);
+      }
     }
   }
 
@@ -122,6 +164,7 @@ export class CarRoquelikeSim implements ServerMiniGame {
     this.state.obstacles.clear();
     this.state.carRound = 0;
     this.state.carRoundTick = 0;
+    this.state.carPicking = false;
     this.clearWinner();
   }
 
@@ -161,7 +204,8 @@ export class CarRoquelikeSim implements ServerMiniGame {
     // The new road first: its seed staggers the spawns
     this.newRoad();
     for (const [sessionId, car] of this.state.cars) {
-      readCar(addCar(this.world, sessionId, car.seat), car);
+      addCar(this.world, sessionId, car.seat, undefined, carModel(car.model));
+      readCarState(this.world, sessionId, car);
       car.eliminated = false;
     }
     this.state.carRoundTick = 0;

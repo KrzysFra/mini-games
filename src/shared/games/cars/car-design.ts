@@ -67,6 +67,23 @@ export interface PolygonShape extends ShapePaint {
 
 export type CarShape = RectShape | LineShape | PolygonShape;
 
+/**
+ * A towing car's coupling point (e.g. a truck's fifth wheel), on its centerline (`x` along it from
+ * the rectangle's center): a trailer's kingpin hangs there when the two are a `CarCombination`.
+ */
+export interface CarHitch {
+  x: number;
+}
+
+/**
+ * A trailer's coupling point, on its centerline (`x` along it from the rectangle's center): it hangs
+ * on a towing car's `hitch` there. A towed trailer has no engine (its axles' power is ignored); it
+ * brakes with its car.
+ */
+export interface CarKingpin {
+  x: number;
+}
+
 export interface CarDesign {
   /** Also its file name and id: `isDesignName`. */
   name: string;
@@ -82,6 +99,10 @@ export interface CarDesign {
   axles: CarAxle[];
   /** Drawn in order (later on top). */
   shapes: CarShape[];
+  /** Missing = tows nothing. */
+  hitch?: CarHitch;
+  /** Missing = not a trailer. */
+  kingpin?: CarKingpin;
 }
 
 export const MIN_CAR_LENGTH = 4;
@@ -103,6 +124,10 @@ export const MAX_POLYGON_POINTS = 32;
 export const MAX_SHAPE_COORDINATE = 100;
 export const MAX_STROKE_WIDTH = 10;
 export const MIN_RECT_SIZE = 0.1;
+/** A hitch's swing limit either way from straight behind (radians). */
+export const MIN_HITCH_ANGLE = (5 * Math.PI) / 180;
+export const MAX_HITCH_ANGLE = (170 * Math.PI) / 180;
+export const DEFAULT_HITCH_ANGLE = Math.PI / 2;
 
 export const isDesignName = (name: unknown): name is string =>
   typeof name === "string" && /^[a-z0-9_-]{1,40}$/.test(name);
@@ -170,10 +195,19 @@ function sanitizeAxle(raw: unknown, length: number): CarAxle | undefined {
   };
 }
 
+/** A coupling point (hitch, kingpin) from untrusted input, on a car `length` long; undefined if it isn't one. */
+function sanitizeCouplingPoint(raw: unknown, length: number): { x: number } | undefined {
+  const point = raw as Record<string, unknown> | null;
+  if (!point || typeof point !== "object") return undefined;
+  const x = finite(point.x, -length / 2, length / 2);
+  return x === undefined ? undefined : { x };
+}
+
 /**
  * A design from untrusted input (a file, the editor's PUT): every number clamped into range, the
- * rectangle's size rounded to whole pixels, the center of mass kept inside it, invalid shapes and
- * axles dropped (at most `MAX_SHAPES` / `MAX_AXLES` kept). Undefined if it can't be one: no valid
+ * rectangle's size rounded to whole pixels, the center of mass, hitch and kingpin kept inside it,
+ * invalid shapes and axles dropped (at most `MAX_SHAPES` / `MAX_AXLES` kept), an invalid hitch or
+ * kingpin dropped. Undefined if it can't be one: no valid
  * name, no size, or no axle left.
  */
 export function sanitizeCarDesign(raw: unknown): CarDesign | undefined {
@@ -194,7 +228,7 @@ export function sanitizeCarDesign(raw: unknown): CarDesign | undefined {
   if (axles.length === 0) return undefined;
   const shapes = (Array.isArray(design.shapes) ? design.shapes : [])
     .map(sanitizeCarShape).filter(shape => shape !== undefined).slice(0, MAX_SHAPES);
-  return {
+  const result: CarDesign = {
     name: design.name,
     length,
     width,
@@ -203,6 +237,44 @@ export function sanitizeCarDesign(raw: unknown): CarDesign | undefined {
     topSpeed: finite(design.topSpeed, MIN_TOP_SPEED, MAX_TOP_SPEED) ?? 400,
     axles,
     shapes,
+  };
+  const hitch = sanitizeCouplingPoint(design.hitch, length);
+  const kingpin = sanitizeCouplingPoint(design.kingpin, length);
+  if (hitch) result.hitch = hitch;
+  if (kingpin) result.kingpin = kingpin;
+  return result;
+}
+
+/**
+ * A combination (a file in `designs/` beside the designs, `kind: "combination"`): one drivable unit
+ * made of a car (`car`: a design name, it needs a hitch) towing a trailer (`trailer`: a design name,
+ * it needs a kingpin) that swings at most `maxAngle` either way from straight behind (radians).
+ * `designs.ts` resolves the names (`CarCombination`).
+ */
+export interface CarCombinationSpec {
+  /** Also its file name and id (one namespace with the designs): `isDesignName`. */
+  name: string;
+  kind: "combination";
+  car: string;
+  trailer: string;
+  maxAngle: number;
+}
+
+export const isCombinationSpec = (value: unknown): boolean =>
+  !!value && typeof value === "object" && (value as Record<string, unknown>).kind === "combination";
+
+/** A combination from untrusted input (`maxAngle` clamped), or undefined if it isn't one. */
+export function sanitizeCarCombinationSpec(raw: unknown): CarCombinationSpec | undefined {
+  const spec = raw as Record<string, unknown> | null;
+  if (!isCombinationSpec(spec) || !isDesignName(spec.name) || !isDesignName(spec.car) || !isDesignName(spec.trailer)) {
+    return undefined;
+  }
+  return {
+    name: spec.name,
+    kind: "combination",
+    car: spec.car,
+    trailer: spec.trailer,
+    maxAngle: finite(spec.maxAngle, MIN_HITCH_ANGLE, MAX_HITCH_ANGLE) ?? DEFAULT_HITCH_ANGLE,
   };
 }
 

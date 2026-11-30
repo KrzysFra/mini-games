@@ -2,6 +2,7 @@ import { Client, CloseCode, Room } from "colyseus"
 import { DEFAULT_DOT_COLOR, INPUT_BUTTONS_MASK, MAX_PLAYERS_PER_ROOM, TICK_RATE } from "../../shared/constants.js"
 import { hasGameSettings, sanitizeGameSettings } from "../../shared/game-settings.js"
 import { isMiniGameId } from "../../shared/games.js"
+import { isPickableCar } from "../../shared/games/cars/car-pick.js"
 import { PHYSICS_SUBSTEPS } from "../../shared/games/cars/constants.js"
 import { localPlayerId, localPlayerName, sanitizeLocalSlots, sanitizeSlot } from "../../shared/local-players.js"
 import { isValidPlayerName, sanitizePlayerName } from "../../shared/player-name.js"
@@ -192,6 +193,21 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
       console.log(id, "escaped")
       this.endIfAllEscaped()
     },
+
+    /**
+     * A local player picks its car in a car game's car pick (`{ slot, car, done }`, `car` one of
+     * `PICKABLE_CARS`): `done: false` only shows it in the game (browsing), else (default) it's picked
+     * and the game starts once everyone has. Ignored outside `"playing"`, after the player's pick or
+     * the whole pick, or in a game without one.
+     */
+    pickCar: (client: Client, message: unknown) => {
+      if (this.state.phase !== "playing") { return }
+      const car = (message as { car?: unknown } | null)?.car
+      if (!isPickableCar(car)) { return }
+      const id = localPlayerId(client.sessionId, messageSlot(message))
+      if (!this.state.players.has(id)) { return }
+      this.activeGame?.pickCar?.(id, car, (message as { done?: unknown }).done !== false)
+    },
   };
 
   onCreate(options: any) {
@@ -205,6 +221,11 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
     // Inputs at TICK_RATE, physics sub-stepped inside each tick (the same numbers reach predicting clients)
     this.setFixedTimestep(ctx => this.activeGame?.step(ctx, this.inputs), TICK_RATE, { subSteps: PHYSICS_SUBSTEPS })
     this.patchRate = 1000 / TICK_RATE
+  }
+
+  /** Whether a join is a CPU driver's (`Player.cpu`): only the sandbox has them. */
+  protected joinsAsCpu(_options: any): boolean {
+    return false
   }
 
   /**
@@ -227,7 +248,7 @@ export class GameSelectionRoom extends Room<{ state: GameSelectionRoomState, inp
     const colors: unknown[] = Array.isArray(options?.colors) ? options.colors : []
     for (const slot of slots) {
       const id = localPlayerId(client.sessionId, slot)
-      const player = new Player({ name: localPlayerName(name, slot, count), owner: client.sessionId, slot })
+      const player = new Player({ name: localPlayerName(name, slot, count), owner: client.sessionId, slot, cpu: this.joinsAsCpu(options) })
       this.assignColors(player, colors[slot])
       this.state.players.set(id, player)
       this.activeGame?.addPlayer(id)

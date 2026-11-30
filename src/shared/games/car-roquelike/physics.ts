@@ -3,9 +3,10 @@ import { CAR_LENGTH, CAR_MAX_SPEED, CAR_WIDTH, DIRT_SPEED_FACTOR, PHYSICS_SUBSTE
 import { NEUTRAL_INPUT, resolveCarControls, type CarControls, type CarInput } from "../cars/controls.js";
 import { driveCar } from "../cars/handling.js";
 import {
-  createCarBody, createCarPhysics, destroyCarPhysics, drivePlayerCars, placeCar, removeCarBody, writeCar,
+  alignTrailer, createCarBody, createCarPhysics, destroyCarPhysics, drivePlayerCars, placeCar, removeCarBody, writeCar,
   type CarPhysics, type CarSnapshot,
 } from "../cars/world.js";
+import type { CarModel } from "../cars/designs.js";
 import { cameraCenter, isOutOfView } from "./camera.js";
 import { COUNTDOWN_TICKS, destructionFrontS, isDestroyed } from "./destruction.js";
 import { MAP_BLOCKS, spawnPoint, type SpawnPoint } from "./map.js";
@@ -93,10 +94,11 @@ const scratchSpawnPoint: SpawnPoint = { x: 0, y: 0, angle: 0 };
 
 /**
  * Add a car for a seat (replacing an existing one), from a snapshot, or else at the start of the
- * running start: on its spawn point for the world's road, already at top speed.
+ * running start: on its spawn point for the world's road, already at top speed. Made from `model`
+ * (the car its player picked; default: the default car).
  */
-export function addCar(world: CarWorld, id: string, seat: number, snapshot?: CarSnapshot): Matter.Body {
-  const body = placeCar(world, id, snapshot ?? runningStartPose(seat, world.road.seed, 0, scratchPose));
+export function addCar(world: CarWorld, id: string, seat: number, snapshot?: CarSnapshot, model?: CarModel): Matter.Body {
+  const body = placeCar(world, id, snapshot ?? runningStartPose(seat, world.road.seed, 0, scratchPose), model);
   world.seats.set(id, seat);
   return body;
 }
@@ -322,6 +324,7 @@ export function stepCarRound(
     if (world.obstacles.size > 0) stepCarWorld(world, NO_INPUTS, subSteps, subDtMs);
     for (const [id, body] of world.cars) {
       writeCar(body, runningStartPose(world.seats.get(id) ?? 0, world.road.seed, roundTick + 1, scratchPose));
+      alignTrailer(world, id);
     }
     dropLostObstacles(world, destructionFrontS(roundTick + 1), scratchRemoved);
     return eliminated;

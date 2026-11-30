@@ -320,8 +320,8 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   spin, with no extra state. Full lock is speed-sensitive: the wheel angle that turns at
   `CAR_TURN_RATE` (`speed × tan(angle) / wheelbase`), at most `CAR_MAX_WHEEL_ANGLE`. World: an endless random road (`road.ts`):
   `ROAD_WIDTH` 180 wide, straights 180..900 and corners of radius 180..900 turning 0..120°, from
-  `state.roadSeed` (new per round). It starts at the origin with a fixed straight north (`START_STRAIGHT_LENGTH`, the running start plus 1080; the 2×4
-  spawn grid is on it), then may go any direction. It is one fixed sequence per seed, generated on
+  `state.roadSeed` (new per round). It starts at the origin with a fixed straight north (`START_STRAIGHT_LENGTH`, the running start plus 1080; the 8
+  spawn columns are on it), then may go any direction. It is one fixed sequence per seed, generated on
   demand: `maintainRoad` (server each tick, client each frame) runs `ensureRoadAround`, and prunes old
   data. The road in play is measured along the road from the camera center (pure functions of
   `frontS`, so every side agrees): ahead, every piece starting within `ROAD_AHEAD` (2475;
@@ -348,8 +348,9 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   Rounds: `state.carRoundTick` counts ticks; the first `COUNTDOWN_TICKS` are a countdown, the running start: inputs are ignored and every car drives
   straight north from its spawn at `CAR_MAX_SPEED` (`runningStartPose(seat, seed, tick)`, written directly, no
   physics or elimination; cars spawn already at that speed; `CarWorld.seats` maps ids to seats). The
-  back row's base slots are `CHUNK_JITTER` + 67.5 up the road, just ahead of the void's edge; each round the seats are
-  shuffled over the slots (`spawnSlot(seat, roadSeed)`, hashed, so a random grid position per race) and every slot moves up
+  base slots are 8 columns side by side across the road's full width (`SPAWN_COLUMN_SPACING` 22.5, room for the widest
+  car; no car or trailer is ever behind another), `CHUNK_JITTER` + 112.5 up the road (a trailer stays clear of the
+  void's edge); each round the seats are shuffled over the slots (`spawnSlot(seat, roadSeed)`, hashed, so a random grid position per race) and every slot moves up
   a further `SPAWN_STAGGER_MIN..MAX` (`spawnPoint(seat, roadSeed)`, hashed, so not lined up). The destruction front
   (`destruction.ts`) moves along the road from its start at `DESTRUCTION_SPEED` from tick 0 (countdown
   included), so the cars slowly pull away from it during the countdown: a chunk is void once the front passes its owner's distance along the road (dirt
@@ -406,9 +407,43 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   generated `designs/index.ts`. `default.json` is the car every game drives (`DEFAULT_CAR_DESIGN`; it must stay today's
   car: the handling constants in `handling.ts` mirror it). `createCarBody` / `placeCar` take an optional design (kept
   per body, `carDesignOf`, read by `driveCar`); `createCarShape(scene, paint, design?)` draws it (`drawCarDesign`,
-  offset by −center of mass); `SpeedFactorAt` gives 1 on road / `DIRT_SPEED_FACTOR`, times the car's own top speed. No
-  car selection yet: the games use the default everywhere; spawn spacing, CPU clearance and obstacle logic still assume
+  offset by −center of mass); `SpeedFactorAt` gives 1 on road / `DIRT_SPEED_FACTOR`, times the car's own top speed. Players
+  pick their car in the car pick (see below; CPU and obstacle cars drive the default); spawn spacing, CPU clearance and obstacle logic still assume
   the default size (`CAR_LENGTH` / `CAR_WIDTH`). Tests: `car-design.test.ts`, `car-editor-drag.test.ts`.
+  **Trailers**: a design may have a `hitch` `{ x }` (a centerline point, e.g. a fifth wheel over the rear axle) and / or
+  a `kingpin` `{ x }` (a trailer's coupling point, in place of a front axle). A **combination** (`CarCombinationSpec`, a
+  file in `designs/` beside the designs: `{ name, kind: "combination", car, trailer, maxAngle }`, design names, the swing
+  limit either way, default 90°; `truck-trailer` = `truck` towing `trailer`) is one drivable unit. `designs.ts`:
+  `CAR_COMBINATIONS` (resolved, `CarCombination`: needs the car's hitch and the trailer's kingpin, `combinationProblem`),
+  `CarModel` = design or combination (`CAR_MODELS` / `CAR_MODEL_NAMES`, `isCombination`, `frontDesign`); the save route
+  takes either. `placeCar(…, model)` adds a combination's trailer (`CarPhysics.trailers` by car id, `CarTrailer`: body +
+  a matter pin constraint, the pair in a shared non-colliding group) straight behind; `removeCarBody` removes it.
+  `drivePlayerCars` drives it with its car's controls but no engine (`driveCar(…, towed)`) and `limitTrailerSwing` (an
+  opposing angular impulse pair, predictive) holds `maxAngle`. Replicated: the schema `Car` has `model` (a `CAR_MODELS`
+  name, "" = default) and the trailer's state (`tx` / `ty` / `ta` / `tvx` / `tvy` / `tav`, `TrailerSnapshot`; `CarState`);
+  the server writes it with `readCarState`, clients adopt it with `writeCarState` (re-places a car whose model changed)
+  and predict / draw the trailer from the seat's `tx` / `ty` / `ta` pose fields (`SeatPoseFields`). Client: `createTrailerShape`, made
+  after the car's sprite (the trailer is drawn over the truck). Editor: + Hitch / + Kingpin and the object list (Body &
+  axles: axles, hitch, kingpin; Shapes: shapes; click selects); hitch ring / kingpin diamond dragged along the car (snap
+  onto axles). New combination / loading one switches the panel to its fields (car, trailer, max swing, Edit car / Edit
+  trailer) and the view to car + trailer with the swing wedge, whose edge handles set `maxAngle` (`swingToward`); the
+  test drive and test cars drive combinations too. Both car games drive them (picked in the car pick); car-roquelike's
+  running start puts the trailer back straight behind its written car pose each tick (`alignTrailer`); its spawn columns keep trailers clear of other cars. Tests: `car-trailer.test.ts`.
+- **Car pick** (car-roquelike and car-arena-race, `shared/games/cars/car-pick.ts`): every game starts with it. The sim
+  sets `state.carPicking` and holds the first round at tick 0 (`step` only takes the inputs: no physics, front or
+  circles) until every car is `Car.picked` and at least one is a player's (`endCarPickIfDone`, `server/games/cars/playerCars.ts`;
+  so the sandbox, whose game starts before anyone joins, waits for its first player). CPU cars, sandbox CPU drivers
+  (`Player.cpu`, set as the player is made: `joinsAsCpu`) and cars joining after the pick come picked, with the default car. `pickCar` message (`{ slot, car, done }`, `car` in `PICKABLE_CARS`: every `CAR_MODELS` name, combinations
+  included, but lone trailers (a kingpin), the default first; `"playing"` only, until that car is picked) → the optional `ServerMiniGame.pickCar`: sets
+  `Car.model` and re-places the car as it (`done: false`: browsing, shown in the game; else picked); a player leaving can end the pick too. Tests' `setRoundTick` ends it as well (unpicked cars
+  keep the default). Client: `cars/CarPickOverlay.ts` on the HUD layer, a panel per local player (one centered, two
+  side by side, 3-4 in their controller slot's quarter; car-roquelike's are `narrow`, so the road shows between
+  them, and a single one sits where the first of two would): its name and colors, the car's preview facing north (every
+  car at one scale, so sizes compare), left / right (D-pad or stick, once per push) cycle, each choice sent with
+  `done: false` so the game's car changes too, A picks (whatever is held when it appears must be let go first; each slot's last pick is
+  remembered in localStorage), then "Ready! Waiting for the others…". Prediction skips steps while `carPicking`
+  (`PredictedWorld.picking`, from adopt); the countdown text is hidden; car sprites and prediction bodies are made again
+  when `Car.model` changes.
 - **Car game scale**: car games have no camera zoom (no `CAMERA_ZOOM`, no `setZoom`): 1 world unit = 1 screen
   pixel, for every car game. The car world was shrunk ×0.45 to get there (cars 18 × 9; car-roquelike looks and plays
   as it did at zoom 0.45), so lengths, speeds, accelerations and grip caps are all in these units; tune the

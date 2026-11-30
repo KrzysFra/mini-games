@@ -47,6 +47,22 @@ export function takeCarInputs(
   }
 }
 
+/**
+ * End the car pick (`car-pick.ts`) once it's done: every car is picked, and at least one is a
+ * player's (not a CPU's). Until a player is there (the sandbox starts its game before anyone joins;
+ * car-arena-race's CPU cars come picked) it waits.
+ */
+export function endCarPickIfDone(state: GameSelectionRoomState): void {
+  if (!state.carPicking) { return; }
+  let players = 0;
+  for (const [id, car] of state.cars) {
+    if (!car.picked) { return; }
+    const player = state.players.get(id);
+    if (player && !player.cpu) { players++; }
+  }
+  if (players > 0) { state.carPicking = false; }
+}
+
 /** The lowest seat no car uses (seats pick spawn points and colors). */
 export function freeSeat(cars: ReadonlyMap<string, Car>): number {
   const taken = new Set([...cars.values()].map(car => car.seat));

@@ -125,6 +125,28 @@ describe("sandbox room", () => {
     assert.strictEqual(room.state.phase, "playing");
   });
 
+  for (const carGame of ["car-roquelike", "car-arena-race"]) {
+    it(`starts ${carGame} with the car pick, waiting for the players (not the CPU drivers)`, async () => {
+      const human = await colyseus.sdk.joinOrCreate("sandbox", { game: carGame, name: "Tester" });
+      const room = colyseus.getRoomById<GameSelectionRoomState>(human.roomId);
+      // The game ran before anyone joined: the pick still waits for the player
+      assert.strictEqual(room.state.carPicking, true);
+      const cpu = await colyseus.sdk.joinById(human.roomId, { cpu: true });
+      assert.strictEqual(room.state.cars.get(cpu.sessionId).picked, true, "CPU drivers come picked");
+      assert.strictEqual(room.state.carPicking, true);
+      for (let i = 0; i < 3; i++) await room.waitForNextSimulationTick();
+      assert.strictEqual(room.state.carRoundTick, 0, "the round waits");
+
+      human.send("pickCar", { car: "truck" });
+      await waitUntil(() => !room.state.carPicking);
+      assert.strictEqual(room.state.cars.get(human.sessionId).model, "truck");
+
+      // Everyone escaped: the restarted game picks again
+      human.send("escape");
+      await waitUntil(() => room.state.carPicking);
+    });
+  }
+
   it("rejects an unknown mini-game", async () => {
     await assert.rejects(colyseus.sdk.joinOrCreate("sandbox", { game: "not-a-game", name: "Tester" }));
   });

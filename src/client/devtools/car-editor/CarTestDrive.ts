@@ -2,16 +2,19 @@ import { Geom, Scene, type GameObjects, type Input } from 'phaser'
 import { stepArena } from '@shared/games/car-arena-race/arena'
 import { setBuildingBodies } from '@shared/games/car-arena-race/building'
 import type { ArenaMap } from '@shared/games/car-arena-race/map'
-import { carSpec, type CarDesign } from '@shared/games/cars/car-design'
+import { carSpec } from '@shared/games/cars/car-design'
+import { frontDesign, type CarModel } from '@shared/games/cars/designs'
 import { PHYSICS_STEP_MS } from '@shared/games/cars/constants'
 import { toCarInput, type CarInput } from '@shared/games/cars/controls'
-import { createCarPhysics, destroyCarPhysics, placeCar, readCar, type CarPhysics, type CarSnapshot } from '@shared/games/cars/world'
+import {
+  createCarPhysics, destroyCarPhysics, placeCar, readCar, trailerSwing, type CarPhysics, type CarSnapshot,
+} from '@shared/games/cars/world'
 import type { GameInputLike } from '@shared/local-players'
 import type { PlayerColors } from '@shared/player-colors'
 import { FONT_FAMILY } from '@core/ui'
 import { padOfSlot, PAD_START, slotOfPad } from '@core/local-players'
 import { ArenaGroundView } from '../../games/car-arena-race/ArenaGroundView'
-import { createCarShape } from '../../games/cars/carShape'
+import { createCarShape, createTrailerShape } from '../../games/cars/carShape'
 import { COLOR_DIRT } from '../../games/cars/ground'
 import { CarMotionBlur } from '../../games/cars/motionBlur'
 import { readDriveInput } from '../../games/cars/playerInput'
@@ -34,12 +37,15 @@ const MAX_STEPS_PER_FRAME = 8
 export class CarTestDrive extends Scene {
   private map: ArenaMap
   private mapName: string
-  private design: CarDesign
+  /** What's driven: the design being edited, or the combination. */
+  private design: CarModel
   private colors: PlayerColors
   private ground: ArenaGroundView
   private world: CarPhysics
   private inputs = new Map<string, CarInput>()
   private sprite: GameObjects.Container
+  /** The trailer's sprite, if it's a combination (drawn over the car's). */
+  private trailerSprite: GameObjects.Container | undefined
   private motionBlur: CarMotionBlur
   private hud: GameObjects.Text
   private lag = 0
@@ -54,7 +60,7 @@ export class CarTestDrive extends Scene {
     super(TEST_DRIVE_SCENE)
   }
 
-  init(data: { map: ArenaMap, mapName: string, design: CarDesign, colors: PlayerColors }) {
+  init(data: { map: ArenaMap, mapName: string, design: CarModel, colors: PlayerColors }) {
     this.map = data.map
     this.mapName = data.mapName
     this.design = data.design
@@ -101,7 +107,7 @@ export class CarTestDrive extends Scene {
   }
 
   /** The car (or its preview colors) changed: rebuild it where it is, at its speed. */
-  setCar(design: CarDesign, colors: PlayerColors) {
+  setCar(design: CarModel, colors: PlayerColors) {
     const changed = design !== this.design
     this.design = design
     this.colors = colors
@@ -124,13 +130,18 @@ export class CarTestDrive extends Scene {
 
   private createSprite() {
     this.sprite?.destroy()
-    this.sprite = createCarShape(this, this.colors, this.design)
+    this.trailerSprite?.destroy()
+    // The trailer after the car: drawn over it
+    this.sprite = createCarShape(this, this.colors, frontDesign(this.design))
+    this.trailerSprite = createTrailerShape(this, this.colors, this.design)
     this.syncSprite()
   }
 
   private syncSprite() {
     const body = this.world?.cars.get(TEST_CAR)
     if (body && this.sprite) this.sprite.setPosition(body.position.x, body.position.y).setRotation(body.angle)
+    const trailer = this.world?.trailers.get(TEST_CAR)?.body
+    if (trailer && this.trailerSprite) this.trailerSprite.setPosition(trailer.position.x, trailer.position.y).setRotation(trailer.angle)
   }
 
   private worldPoint(pointer: Input.Pointer) {
@@ -169,13 +180,16 @@ export class CarTestDrive extends Scene {
     }
     this.syncSprite()
     this.testCars.sync()
-    this.motionBlur.update([this.sprite, ...this.testCars.sprites], this.cameras.main)
+    const own = this.trailerSprite ? [this.sprite, this.trailerSprite] : [this.sprite]
+    this.motionBlur.update([...own, ...this.testCars.sprites], this.cameras.main)
 
     const body = this.world.cars.get(TEST_CAR)
     const forward = body.velocity.x * Math.cos(body.angle) + body.velocity.y * Math.sin(body.angle)
     const perSecond = 1000 / PHYSICS_STEP_MS
-    const top = carSpec(this.design).topSpeed
+    const top = carSpec(frontDesign(this.design)).topSpeed
+    const trailer = this.world.trailers.get(TEST_CAR)
+    const swing = trailer ? `   trailer ${Math.round(trailerSwing(body, trailer) * 180 / Math.PI)}°` : ''
     const pad = padOfSlot(this.input.gamepad, 0) ? '' : '   (no Gamepad 1: press A on a pad)'
-    this.hud.setText(`${Math.round(forward * perSecond)} px/s   ${Math.round(forward / top * 100)}% of top speed${pad}`)
+    this.hud.setText(`${Math.round(forward * perSecond)} px/s   ${Math.round(forward / top * 100)}% of top speed${swing}${pad}`)
   }
 }

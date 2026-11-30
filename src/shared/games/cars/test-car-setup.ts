@@ -1,6 +1,6 @@
 import { isMapName } from "../car-arena-race/map.js";
 import { PLAYER_COLOR_SETS, sanitizePlayerColors, type PlayerColors } from "../../player-colors.js";
-import { CAR_DESIGNS } from "./designs.js";
+import { CAR_MODELS } from "./designs.js";
 
 /**
  * The car editor's waypoint test cars, as data (dev tool only; shared so the dev server's save route
@@ -16,7 +16,7 @@ export interface Point {
 /**
  * A waypoint test car: it starts at `start` and drives to each of its `waypoints` in turn, then back
  * to the start, and round again. `design`: "" = the design being edited, else a saved design's name
- * (`CAR_DESIGNS`); `colors`: its paint.
+ * or combination (`CAR_MODELS`); `colors`: its paint.
  */
 export interface TestCarRoute {
   start: Point;
@@ -68,7 +68,7 @@ export function sanitizeTestCars(value: unknown): TestCarRoute[] {
     if (!start) { continue; }
     const waypoints = (Array.isArray(record.waypoints) ? record.waypoints : [])
       .map(sanitizePoint).filter(p => p !== undefined).slice(0, MAX_WAYPOINTS);
-    const design = typeof record.design === "string" && CAR_DESIGNS[record.design] ? record.design : "";
+    const design = typeof record.design === "string" && CAR_MODELS[record.design] ? record.design : "";
     const colors = sanitizePlayerColors(record.colors) ?? testCarColors(cars.length);
     cars.push({ start, waypoints, design, colors });
   }

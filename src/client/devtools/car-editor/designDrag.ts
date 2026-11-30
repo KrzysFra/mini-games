@@ -1,5 +1,5 @@
 import {
-  MAX_CAR_LENGTH, MAX_CAR_WIDTH, MAX_POLYGON_POINTS, MAX_POWER, MAX_SHAPE_COORDINATE, MAX_STEER_ANGLE, MIN_CAR_LENGTH,
+  MAX_CAR_LENGTH, MAX_HITCH_ANGLE, MIN_HITCH_ANGLE, MAX_CAR_WIDTH, MAX_POLYGON_POINTS, MAX_POWER, MAX_SHAPE_COORDINATE, MAX_STEER_ANGLE, MIN_CAR_LENGTH,
   MIN_CAR_WIDTH, MIN_POLYGON_POINTS, MIN_RECT_SIZE, RECT_CORNER_SIGNS, rectCorners,
   type CarAxle, type CarDesign, type CarShape, type ColorSlot, type LineShape, type Point, type PolygonShape, type RectShape,
 } from '@shared/games/cars/car-design'
@@ -93,6 +93,8 @@ export function withBodySize(design: CarDesign, length: number, width: number): 
       y: clamp(design.centerOfMass.y, -width / 2, width / 2),
     },
     axles: design.axles.map(axle => ({ ...axle, x: clamp(axle.x, -length / 2, length / 2) })),
+    ...(design.hitch ? { hitch: { ...design.hitch, x: clamp(design.hitch.x, -length / 2, length / 2) } } : {}),
+    ...(design.kingpin ? { kingpin: { x: clamp(design.kingpin.x, -length / 2, length / 2) } } : {}),
   }
 }
 
@@ -175,6 +177,78 @@ export function powerAxleToward(design: CarDesign, index: number, point: Point):
 
 export const toggleSteering = (design: CarDesign, index: number): CarDesign =>
   replaceAxle(design, index, { ...design.axles[index], steers: !design.axles[index].steers })
+
+// --- Coupling: a towing car's hitch, a trailer's kingpin (both on the centerline)
+
+/** Dragged along the car, a hitch or kingpin snaps onto an axle within this distance (world units). */
+export const COUPLING_AXLE_SNAP = 1
+
+/**
+ * Where a coupling point dragged to `x` goes: snapped to half pixels and onto an axle near it
+ * (`COUPLING_AXLE_SNAP`) unless `free`, inside the body.
+ */
+function couplingX(design: CarDesign, x: number, free: boolean): number {
+  let at = free ? x : snapValue(x)
+  if (!free) {
+    const axle = design.axles.reduce<CarAxle | undefined>(
+      (best, axle) => (!best || Math.abs(axle.x - x) < Math.abs(best.x - x) ? axle : best), undefined)
+    if (axle && Math.abs(axle.x - x) <= COUPLING_AXLE_SNAP) at = axle.x
+  }
+  return clamp(at, -design.length / 2, design.length / 2)
+}
+
+export const hitchPoint = (design: CarDesign): Point | undefined => (design.hitch ? { x: design.hitch.x, y: 0 } : undefined)
+export const kingpinPoint = (design: CarDesign): Point | undefined => (design.kingpin ? { x: design.kingpin.x, y: 0 } : undefined)
+
+/** The hitch dragged along the car to `x`. */
+export const moveHitch = (design: CarDesign, x: number, free: boolean): CarDesign =>
+  (design.hitch ? { ...design, hitch: { ...design.hitch, x: couplingX(design, x, free) } } : design)
+
+/** The kingpin dragged along the car to `x`. */
+export const moveKingpin = (design: CarDesign, x: number, free: boolean): CarDesign =>
+  (design.kingpin ? { ...design, kingpin: { x: couplingX(design, x, free) } } : design)
+
+/** The design with a hitch (a new one on the rear most axle: a fifth wheel over it) or without one. */
+export function withHitch(design: CarDesign, on: boolean): CarDesign {
+  if (!on) {
+    const { hitch: _, ...rest } = design
+    return rest
+  }
+  return design.hitch ? design : { ...design, hitch: { x: Math.min(...design.axles.map(axle => axle.x)) } }
+}
+
+/** The design as a trailer (a kingpin, new ones at the front axle: it replaces that axle's wheels) or not. */
+export function withKingpin(design: CarDesign, on: boolean): CarDesign {
+  if (!on) {
+    const { kingpin: _, ...rest } = design
+    return rest
+  }
+  return design.kingpin ? design : { ...design, kingpin: { x: Math.max(...design.axles.map(axle => axle.x)) } }
+}
+
+// --- A combination's swing limit: a wedge behind the hitch, its two edges' handles
+
+/** Screen pixels: the swing wedge's radius (its edge handles are at its rim). */
+export const SWING_WEDGE_PX = 70
+
+/** The swing wedge's edge handles (left, right of straight behind), the hitch at (`hitchX`, 0). */
+export function swingHandlePoints(hitchX: number, maxAngle: number, zoom: number): Point[] {
+  const r = SWING_WEDGE_PX / zoom
+  return [-1, 1].map(side => {
+    const angle = Math.PI + side * maxAngle
+    return { x: hitchX + Math.cos(angle) * r, y: Math.sin(angle) * r }
+  })
+}
+
+/**
+ * The swing limit from an edge handle dragged to `point`: its angle from straight behind the hitch,
+ * in whole degrees (Shift: `ANGLE_SNAP` steps), within the limits.
+ */
+export function swingToward(hitchX: number, point: Point, snap: boolean): number {
+  let angle = Math.PI - Math.abs(Math.atan2(point.y, point.x - hitchX))
+  angle = snap ? snapValue(angle, ANGLE_SNAP) : snapValue(angle, Math.PI / 180)
+  return clamp(angle, MIN_HITCH_ANGLE, MAX_HITCH_ANGLE)
+}
 
 // --- Shapes
 

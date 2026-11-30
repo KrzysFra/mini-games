@@ -5,7 +5,8 @@ import {
   CAR_LENGTH, CAR_MAX_SPEED, CAR_WIDTH, DIRT_SPEED_FACTOR, LANE_WIDTH, PHYSICS_STEP_MS, PHYSICS_SUBSTEPS,
 } from "../src/shared/games/cars/constants.js";
 import { ROAD_WIDTH, RUNNING_START_DISTANCE } from "../src/shared/games/car-roquelike/constants.js";
-import { SPAWN_POINTS, SPAWN_STAGGER_MAX, SPAWN_STAGGER_MIN, spawnPoint, spawnSlot } from "../src/shared/games/car-roquelike/map.js";
+import { SPAWN_COLUMN_SPACING, SPAWN_POINTS, SPAWN_STAGGER_MAX, SPAWN_STAGGER_MIN, spawnPoint, spawnSlot } from "../src/shared/games/car-roquelike/map.js";
+import { CAR_MODELS, frontDesign } from "../src/shared/games/cars/designs.js";
 import { cameraCenter, isOutOfView, VIEW_HALF_HEIGHT, VIEW_HALF_WIDTH } from "../src/shared/games/car-roquelike/camera.js";
 import {
   CHUNK_JITTER, COUNTDOWN_TICKS, DESTRUCTION_SPEED, destructionFrontS, isDestroyed,
@@ -512,7 +513,9 @@ describe("car-roquelike physics", () => {
       assert.ok(orders.size > 15, `the grid order changes between rounds (${orders.size} of 20 differ)`);
     });
 
-    it("staggers the spawns by 1..2 car lengths per round, without overlapping", () => {
+    it("puts every seat in its own column, wide enough for any car, staggered per round", () => {
+      const widest = Math.max(...Object.values(CAR_MODELS).map(model => frontDesign(model).width));
+      assert.ok(SPAWN_COLUMN_SPACING >= widest + 4, `columns ${SPAWN_COLUMN_SPACING} apart for cars up to ${widest} wide`);
       for (const seed of [1, 2, 3, 12345, 0xdeadbeef]) {
         const spawns = SPAWN_POINTS.map((_, seat) => spawnPoint(seat, seed));
         spawns.forEach((spawn, seat) => {
@@ -520,12 +523,10 @@ describe("car-roquelike physics", () => {
           assert.ok(stagger >= SPAWN_STAGGER_MIN && stagger <= SPAWN_STAGGER_MAX, `seat ${seat} staggered ${stagger}`);
           assert.deepStrictEqual(spawnPoint(seat, seed), spawn, "the same for every side");
           for (const other of spawns.slice(seat + 1)) {
-            const apart = Math.abs(other.x - spawn.x) >= CAR_WIDTH || Math.abs(other.y - spawn.y) >= CAR_LENGTH;
-            assert.ok(apart, `seat ${seat} clear of the others`);
+            assert.ok(Math.abs(other.x - spawn.x) >= SPAWN_COLUMN_SPACING - 1e-9, `seat ${seat} in its own column`);
           }
         });
-        const frontRow = spawns.filter((_, seat) => spawnSlot(seat, seed) < 4);
-        assert.ok(new Set(frontRow.map((s) => s.y)).size > 1, "the front row isn't lined up");
+        assert.ok(new Set(spawns.map((s) => s.y)).size > 1, "the row isn't lined up");
       }
     });
 

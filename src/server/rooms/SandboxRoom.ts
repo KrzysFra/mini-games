@@ -59,8 +59,12 @@ export class SandboxRoom extends GameSelectionRoom {
 
     let n = 1;
     while (names.has(`CPU ${n}`)) { n++; }
-    super.onJoin(client, { name: `CPU ${n}`, localPlayers: [0] });
-    this.state.players.get(client.sessionId).cpu = true;
+    // (`cpu` set as the player is made: its car, if a game runs, is made knowing it)
+    super.onJoin(client, { name: `CPU ${n}`, localPlayers: [0], cpu: true });
+  }
+
+  protected joinsAsCpu(options: any): boolean {
+    return options?.cpu === true;
   }
 
   /** A CPU driver lives in some player's tab: when its connection is gone, so is it (no seat held). */

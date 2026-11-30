@@ -3,13 +3,13 @@ import { Cameras, GameObjects, Input } from 'phaser'
 import { TICK_RATE } from '@shared/constants'
 import { WIN_FADE_TICKS, WIN_TEXT_TICKS } from '@shared/games/car-roquelike/constants'
 import type { CarInput } from '@shared/games/cars/controls'
-import { writeCar, type CarSnapshot } from '@shared/games/cars/world'
+import { writeCar, writeCarState, type CarSnapshot, type CarState } from '@shared/games/cars/world'
 import { COUNTDOWN_TICKS, destructionFrontS } from '@shared/games/car-roquelike/destruction'
 import { MAP_BLOCKS } from '@shared/games/car-roquelike/map'
 import { obstacleWeightStepsFor, roadStyleFor } from '@shared/games/car-roquelike/settings'
 import { MAX_OBSTACLES, OBSTACLE_KINDS, OBSTACLE_SEGMENT, obstacleWeight, type ObstacleKind } from '@shared/games/car-roquelike/obstacles'
 import {
-  addCar, addObstacle, createCarWorld, destroyCarWorld, FIRST_OBSTACLE_SEGMENT, maintainRoad, nextObstacleSegment,
+  addObstacle, createCarWorld, destroyCarWorld, FIRST_OBSTACLE_SEGMENT, maintainRoad, nextObstacleSegment,
   removeCar, removeObstacle, stepCarRound, useRoadSeed, type CarWorld,
 } from '@shared/games/car-roquelike/physics'
 import { cameraCenter } from '@shared/games/car-roquelike/camera'
@@ -20,7 +20,7 @@ import { textStyle } from '@core/ui'
 import { MiniGameParent } from '../MiniGameParent'
 import { CpuDrivers } from './CpuDrivers'
 import { DestructionView } from './DestructionView'
-import { carPaint, createCarShape, type PlayerPaintView } from '../cars/carShape'
+import { carPaint, createCarShape, createTrailerShape, type PlayerPaintView } from '../cars/carShape'
 import { CarMotionBlur } from '../cars/motionBlur'
 import { COLOR_DIRT } from '../cars/ground'
 import { readLocalInputs } from '../cars/playerInput'
@@ -28,11 +28,16 @@ import {
   localPlayerIds, repeatRemoteCarInputs, SEAT_FIELDS, seatFields, setLocalCarInputs, type PoseFields,
 } from '../cars/prediction'
 import { RoadView } from './RoadView'
+import { CarPickOverlay } from '../cars/CarPickOverlay'
+import { carModel, frontDesign } from '@shared/games/cars/designs'
 
 /** The fields of the server's room state this scene reads. */
-interface CarView extends CarSnapshot {
+interface CarView extends CarState {
   seat: number
   eliminated: boolean
+  /** The car its player picked (a `CAR_MODELS` name, "" = the default car), and whether it has. */
+  model: string
+  picked: boolean
   /** The input the server last applied to the car. */
   inX: number
   inY: number
@@ -54,6 +59,7 @@ interface RoomStateView {
   obstacles: Map<string, ObstacleView>
   carRound: number
   carRoundTick: number
+  carPicking: boolean
   carWinner: string
   carWinnerName: string
   carWinTick: number
@@ -69,6 +75,8 @@ interface RoomStateView {
 interface PredictedWorld {
   physics: CarWorld
   roundTick: number
+  /** The car pick is on (the server's `carPicking`): nothing moves. */
+  picking: boolean
 }
 
 /**
@@ -139,8 +147,11 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
   private worldPose: WorldPose = {
     roundTick: 0,
     ...Object.fromEntries([...SEAT_FIELDS, ...OBSTACLE_FIELDS].flatMap(f => [[f.x, 0], [f.y, 0], [f.angle, 0]])),
+    // (A seat's trailer, if its car tows one)
+    ...Object.fromEntries(SEAT_FIELDS.flatMap(f => [[f.tx, 0], [f.ty, 0], [f.ta, 0]])),
   }
 
+  /** Players' cars; a combination's trailer is the car's data `trailer` (drawn over it). */
   private cars = new Map<string, GameObjects.Container>()
   private obstacleSprites = new Map<string, GameObjects.Container>()
   private motionBlur: CarMotionBlur
@@ -169,6 +180,8 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
   /** The server's obstacle spawning, followed here: the next segment to roll, on road `weightSeed`. */
   private weightSegment = FIRST_OBSTACLE_SEGMENT
   private weightSeed: number | undefined
+  /** The car pick at the game's start (each local player's panel; narrow, so the road shows between them). */
+  private carPick: CarPickOverlay
 
   constructor() {
     super('CarRoquelikeGame')
@@ -213,8 +226,8 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
 
     // Remote cars: interpolated between server updates (angle separately, so it lerps the short way)
     this.predict = Predict.get(this.room)
-    this.predict.attachAll('cars', { fields: ['x', 'y'], mode: 'lerp', delay: 100, snap: SNAP_DISTANCE })
-    this.predict.attachAll('cars', { fields: ['angle'], mode: 'lerp', delay: 100, angle: true })
+    this.predict.attachAll('cars', { fields: ['x', 'y', 'tx', 'ty'], mode: 'lerp', delay: 100, snap: SNAP_DISTANCE })
+    this.predict.attachAll('cars', { fields: ['angle', 'ta'], mode: 'lerp', delay: 100, angle: true })
     this.predict.attachAll('obstacles', { fields: ['x', 'y'], mode: 'lerp', delay: 100, snap: SNAP_DISTANCE })
     this.predict.attachAll('obstacles', { fields: ['angle'], mode: 'lerp', delay: 100, angle: true })
     // Same handle for the room's whole life (the SDK caches it). Reliable: WebSocket has no
@@ -243,6 +256,12 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     this.weightSegment = FIRST_OBSTACLE_SEGMENT
     this.weightSeed = undefined
     this.uiLayer.add(this.weightBar)
+
+    this.carPick = new CarPickOverlay(this, this.uiLayer, (slot, car, done) => {
+      if (this.dropped) return false
+      this.room.send('pickCar', { slot, car, done })
+      return true
+    }, { narrow: true })
   }
 
   /**
@@ -295,11 +314,13 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
   private startPrediction() {
     this.sim = this.predict.sim<LocalGameInput, WorldPose, PredictedWorld>({
       input: this.gameInput,
-      world: { physics: this.carWorld, roundTick: this.state?.carRoundTick ?? 0 },
+      world: { physics: this.carWorld, roundTick: this.state?.carRoundTick ?? 0, picking: !!this.state?.carPicking },
       // Exactly what the server does for one tick (countdown, physics, elimination): each of our
       // local cars takes its slot of the command, other cars repeat their last known input. The
       // round tick is predicted along with the inputs.
       step: (ctx, world, command) => {
+        // The car pick: the server holds everything still
+        if (world.picking) return
         setLocalCarInputs(command, this.localIdBySlot, this.stepInputs)
         stepCarRound(world.physics, this.stepInputs, world.roundTick, ctx.subSteps, ctx.subDtMs, this.eliminatedScratch)
         world.roundTick++
@@ -310,6 +331,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
         this.adoptServerCars(world.physics) // (the road too: a new one comes with each round)
         if (this.state) repeatRemoteCarInputs(this.state.cars, this.localIdSet, this.stepInputs)
         world.roundTick = this.state?.carRoundTick ?? 0
+        world.picking = !!this.state?.carPicking
       },
       pose: world => {
         const pose = this.worldPose
@@ -321,6 +343,12 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
           pose[f.x] = body.position.x
           pose[f.y] = body.position.y
           pose[f.angle] = body.angle
+          const trailer = world.physics.trailers.get(id)?.body
+          if (trailer) {
+            pose[f.tx] = trailer.position.x
+            pose[f.ty] = trailer.position.y
+            pose[f.ta] = trailer.angle
+          }
         }
         for (const obstacle of world.physics.obstacles.values()) {
           const f = obstacleFields(obstacle.slot)
@@ -347,9 +375,9 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     }
     for (const [id, car] of state.cars) {
       if (car.eliminated) continue
-      const body = physics.cars.get(id)
-      if (body) writeCar(body, car)
-      else addCar(physics, id, car.seat, car)
+      // (Made again from its model when that changed: a car pick; a combination's trailer too)
+      physics.seats.set(id, car.seat)
+      writeCarState(physics, id, car, carModel(car.model))
     }
     for (const id of physics.obstacles.keys()) {
       if (!state.obstacles.has(id)) removeObstacle(physics, id)
@@ -369,15 +397,16 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
   protected renderState(state: RoomStateView) {
     this.updateLocalIds(state)
 
-    // Sprites for cars that appeared, gone for cars that left (positions are set every frame)
-    for (const [id, car] of state.cars) {
-      if (!this.cars.has(id)) this.cars.set(id, this.createCarSprite(car.seat, state.players.get(id)))
-    }
+    // Sprites for cars that appeared, gone for cars that left (positions are set every frame), made again for a picked car
     for (const [id, sprite] of this.cars) {
-      if (!state.cars.has(id)) {
+      if (state.cars.get(id)?.model !== sprite.getData('model')) {
+        sprite.getData('trailer')?.destroy()
         sprite.destroy()
         this.cars.delete(id)
       }
+    }
+    for (const [id, car] of state.cars) {
+      if (!this.cars.has(id)) this.cars.set(id, this.createCarSprite(car, state.players.get(id)))
     }
 
     for (const [id, sprite] of this.obstacleSprites) {
@@ -419,11 +448,16 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
     return container
   }
 
-  /** A player's car, in the colors they picked in game selection (none: its seat's color). */
-  private createCarSprite(seat: number, player: PlayerPaintView | undefined): GameObjects.Container {
-    const container = createCarShape(this, carPaint(player, seat))
+  /** A player's car, made from its model, in the colors they picked in game selection (none: its seat's color). */
+  private createCarSprite(car: CarView, player: PlayerPaintView | undefined): GameObjects.Container {
+    const paint = carPaint(player, car.seat)
+    const model = carModel(car.model)
+    const container = createCarShape(this, paint, frontDesign(model)).setData('model', car.model)
+    // (A trailer is drawn over its car)
+    const trailer = createTrailerShape(this, paint, model)
     this.worldLayer.add(container)
-    return container
+    if (trailer) this.worldLayer.add(trailer)
+    return container.setData('trailer', trailer)
   }
 
   update(time: number) {
@@ -460,9 +494,13 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
       this.positionObstacles(state, pose)
       this.positionCars(state, pose, roundTick < COUNTDOWN_TICKS && Math.floor(time / OWN_BLINK_MS) % 2 === 1)
       this.updateCamera(frontS)
-      this.motionBlur.update([...this.cars.values(), ...this.obstacleSprites.values()], this.cameras.main)
+      const trailers = [...this.cars.values()].map(car => car.getData('trailer')).filter(trailer => trailer)
+      this.motionBlur.update([...this.cars.values(), ...trailers, ...this.obstacleSprites.values()], this.cameras.main)
       this.updateWeightBar(frontS)
+      // (The bar would be under a panel)
+      this.weightBar.setVisible(!state.carPicking)
     }
+    this.carPick.update(state, this.localIdBySlot, this.input.gamepad, this.menuPad, live)
     const view = this.cameras.main.worldView
     this.roadView.updateView(view)
     if (state) this.destructionView.update(this.carWorld.road, frontS, view)
@@ -485,8 +523,9 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
 
   /** The countdown (5, 4, 3, 2, 1, GO!), the winner, and whether we're out of the round. */
   private updateRoundHud(roundTick: number) {
+    // (No countdown while the car pick waits)
     const left = COUNTDOWN_TICKS - roundTick
-    const countdown = left > 0 ? String(Math.ceil(left / TICK_RATE)) : left > -TICK_RATE ? 'GO!' : ''
+    const countdown = this.state?.carPicking ? '' : left > 0 ? String(Math.ceil(left / TICK_RATE)) : left > -TICK_RATE ? 'GO!' : ''
     if (this.countdownText.text !== countdown) this.countdownText.setText(countdown)
 
     const state = this.state
@@ -540,20 +579,27 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
       if (!car) continue
       // Eliminated cars have fallen into the void
       const visible = !this.isOut(id, car)
+      const trailer: GameObjects.Container | undefined = sprite.getData('trailer')
       sprite.setVisible(visible)
+      trailer?.setVisible(visible)
       if (!visible) continue
 
-      let x: number, y: number, angle: number
+      let x: number, y: number, angle: number, tx: number, ty: number, ta: number
       if (pose) {
         const f = seatFields(car.seat)
         x = pose[f.x]; y = pose[f.y]; angle = pose[f.angle]
+        tx = pose[f.tx]; ty = pose[f.ty]; ta = pose[f.ta]
       } else {
         x = this.predict.value(car, 'x')
         y = this.predict.value(car, 'y')
         angle = this.predict.value(car, 'angle')
+        tx = this.predict.value(car, 'tx')
+        ty = this.predict.value(car, 'ty')
+        ta = this.predict.value(car, 'ta')
       }
-      sprite.setPosition(x, y).setRotation(angle)
-        .setAlpha(blinkOff && this.localIdSet.has(id) ? OWN_BLINK_ALPHA : 1)
+      const alpha = blinkOff && this.localIdSet.has(id) ? OWN_BLINK_ALPHA : 1
+      sprite.setPosition(x, y).setRotation(angle).setAlpha(alpha)
+      trailer?.setPosition(tx, ty).setRotation(ta).setAlpha(alpha)
     }
   }
 
@@ -573,6 +619,7 @@ export class CarRoquelikeGame extends MiniGameParent<RoomStateView> {
   }
 
   protected disposeGame() {
+    this.carPick?.destroy()
     this.motionBlur?.destroy()
     this.motionBlur = undefined
     this.sim?.dispose()

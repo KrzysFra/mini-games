@@ -1,6 +1,6 @@
 import type { GameObjects, Scene } from 'phaser'
 import { rectCorners, type CarDesign, type CarShape, type ColorSlot } from '@shared/games/cars/car-design'
-import { DEFAULT_CAR_DESIGN } from '@shared/games/cars/designs'
+import { DEFAULT_CAR_DESIGN, isCombination, type CarModel } from '@shared/games/cars/designs'
 import type { PlayerColors } from '@shared/player-colors'
 
 /** Car colors by seat, for cars without a player's colors (CPU cars, the editor's test car). */
@@ -84,4 +84,13 @@ export function createCarShape(scene: Scene, paint: CarPaint, design: CarDesign 
   drawCarDesign(graphics, design, colors, { x: -design.centerOfMass.x, y: -design.centerOfMass.y })
   return scene.add.container(0, 0, [graphics])
     .setData('paint', paint).setData('design', design).setData('color', colors.main)
+}
+
+/**
+ * The shape of a combination's trailer, in the car's paint, or undefined for a single design. Make
+ * it after the car's shape so it's drawn over it (the trailer rides on the hitch); place it on the
+ * trailer's body (`CarPhysics.trailers`).
+ */
+export function createTrailerShape(scene: Scene, paint: CarPaint, model: CarModel): GameObjects.Container | undefined {
+  return isCombination(model) ? createCarShape(scene, paint, model.trailer) : undefined
 }

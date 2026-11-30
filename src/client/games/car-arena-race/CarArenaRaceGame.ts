@@ -10,13 +10,14 @@ import { arenaMapFor } from '@shared/games/car-arena-race/settings'
 import { setBuildingBodies } from '@shared/games/car-arena-race/building'
 import type { CarInput } from '@shared/games/cars/controls'
 import {
-  createCarPhysics, destroyCarPhysics, placeCar, removeCarBody, writeCar, type CarPhysics, type CarSnapshot,
+  createCarPhysics, destroyCarPhysics, removeCarBody, writeCarState, type CarPhysics, type CarState,
 } from '@shared/games/cars/world'
+import { carModel, frontDesign } from '@shared/games/cars/designs'
 import type { LocalGameInput } from '@shared/local-players'
 import { PAD_BACK, slotOfPad } from '@core/local-players'
 import { textStyle } from '@core/ui'
 import { MiniGameParent } from '../MiniGameParent'
-import { carPaint, createCarShape, type PlayerPaintView } from '../cars/carShape'
+import { carPaint, createCarShape, createTrailerShape, type PlayerPaintView } from '../cars/carShape'
 import { COLOR_DIRT } from '../cars/ground'
 import { CarMotionBlur } from '../cars/motionBlur'
 import { readLocalInputs } from '../cars/playerInput'
@@ -24,13 +25,15 @@ import {
   localPlayerIds, repeatRemoteCarInputs, SEAT_FIELDS, seatFields, setLocalCarInputs, type AppliedCarInput,
 } from '../cars/prediction'
 import { ArenaGroundView } from './ArenaGroundView'
+import { CarPickOverlay } from '../cars/CarPickOverlay'
 
 /** The fields of the server's room state this scene reads. */
-interface CarView extends CarSnapshot, AppliedCarInput {
+interface CarView extends CarState, AppliedCarInput {
   seat: number
   eliminated: boolean
   lives: number
   danger: boolean
+  picked: boolean
 }
 
 interface RoomStateView {
@@ -41,6 +44,7 @@ interface RoomStateView {
   gameSettings: Map<string, string>
   carRound: number
   carRoundTick: number
+  carPicking: boolean
   carWinner: string
   carWinnerName: string
   carWinTick: number
@@ -56,14 +60,19 @@ interface RoomStateView {
 interface PredictedWorld {
   physics: CarPhysics
   roundTick: number
+  /** The car pick is on (the server's `carPicking`): nothing moves. */
+  picking: boolean
 }
 
 /** What the predictor interpolates and smooths: every car's pose, in a fixed slot per seat, and the round tick. */
 type WorldPose = Record<string, number>
 
-/** A player's car on screen: the car, and the pulsing "!" above it while in danger. */
+/** A player's car on screen: the car (and its trailer, drawn over it), and the pulsing "!" above it while in danger. */
 interface CarSprite {
+  /** The model it was made from (`Car.model`): a car pick re-makes it. */
+  model: string
   car: GameObjects.Container
+  trailer: GameObjects.Container | undefined
   danger: GameObjects.Text
   /** The lives it had last state (a drop starts the blink). */
   lives: number
@@ -122,7 +131,7 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
   /** Reused pose; a seat's slot keeps its last value while no car is in it. */
   private worldPose: WorldPose = {
     roundTick: 0,
-    ...Object.fromEntries(SEAT_FIELDS.flatMap(f => [[f.x, 0], [f.y, 0], [f.angle, 0]])),
+    ...Object.fromEntries(SEAT_FIELDS.flatMap(f => [f.x, f.y, f.angle, f.tx, f.ty, f.ta].map(field => [field, 0]))),
   }
   private cars = new Map<string, CarSprite>()
   private motionBlur: CarMotionBlur
@@ -138,6 +147,8 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
   private lastRound: number | undefined
   /** The world is fading (or faded) to black after a win. */
   private winFadingOut = false
+  /** The car pick at the game's start (each local player's panel). */
+  private carPick: CarPickOverlay
 
   constructor() {
     super('CarArenaRaceGame')
@@ -181,8 +192,8 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
 
     // Cars before we predict: interpolated between server updates (angle separately, so it lerps the short way)
     this.predict = Predict.get(this.room)
-    this.predict.attachAll('cars', { fields: ['x', 'y'], mode: 'lerp', delay: 100, snap: SNAP_DISTANCE })
-    this.predict.attachAll('cars', { fields: ['angle'], mode: 'lerp', delay: 100, angle: true })
+    this.predict.attachAll('cars', { fields: ['x', 'y', 'tx', 'ty'], mode: 'lerp', delay: 100, snap: SNAP_DISTANCE })
+    this.predict.attachAll('cars', { fields: ['angle', 'ta'], mode: 'lerp', delay: 100, angle: true })
     // Same handle for the room's whole life (the SDK caches it); reliable, see CarRoquelikeGame
     this.gameInput = this.room.input<LocalGameInput>({ mode: 'reliable' })
   }
@@ -200,15 +211,21 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
     this.winText = this.add.text(width / 2, height / 2 - 160, '',
       { ...textStyle(110, '#e0c068'), stroke: '#000000', strokeThickness: 12 }).setOrigin(0.5)
     this.uiLayer.add([this.statusText, help, this.countdownText, this.eliminatedText, this.winText])
+    this.carPick = new CarPickOverlay(this, this.uiLayer, (slot, car, done) => {
+      if (this.dropped) return false
+      this.room.send('pickCar', { slot, car, done })
+      return true
+    })
   }
 
   /** Start predicting (our cars, and the others with them) once the server has given us a car. */
   private startPrediction() {
     this.sim = this.predict.sim<LocalGameInput, WorldPose, PredictedWorld>({
       input: this.gameInput,
-      world: { physics: this.carWorld, roundTick: this.state?.carRoundTick ?? 0 },
-      // Exactly what the server does for one tick (no driving during the countdown)
+      world: { physics: this.carWorld, roundTick: this.state?.carRoundTick ?? 0, picking: !!this.state?.carPicking },
+      // Exactly what the server does for one tick (no driving during the countdown; nothing during the car pick)
       step: (ctx, world, command) => {
+        if (world.picking) return
         setLocalCarInputs(command, this.localIdBySlot, this.stepInputs)
         stepArenaRound(this.map, world.physics, this.stepInputs, world.roundTick, ctx.subSteps, ctx.subDtMs)
         world.roundTick++
@@ -220,6 +237,7 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
         this.adoptServerCars(world.physics, state)
         repeatRemoteCarInputs(state.cars, this.localIdSet, this.stepInputs)
         world.roundTick = state.carRoundTick
+        world.picking = state.carPicking
       },
       pose: world => {
         const cars = this.state?.cars
@@ -230,6 +248,12 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
           this.worldPose[f.x] = body.position.x
           this.worldPose[f.y] = body.position.y
           this.worldPose[f.angle] = body.angle
+          const trailer = world.physics.trailers.get(id)?.body
+          if (trailer) {
+            this.worldPose[f.tx] = trailer.position.x
+            this.worldPose[f.ty] = trailer.position.y
+            this.worldPose[f.ta] = trailer.angle
+          }
         }
         this.worldPose.roundTick = world.roundTick
         return this.worldPose
@@ -239,16 +263,14 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
     })
   }
 
-  /** Make the local physics world match the server's cars exactly (exploded cars are gone). */
+  /** Make the local physics world match the server's cars exactly, trailers included (exploded cars are gone). */
   private adoptServerCars(physics: CarPhysics, state: RoomStateView) {
     for (const id of [...physics.cars.keys()]) {
       if (!state.cars.get(id) || state.cars.get(id).eliminated) removeCarBody(physics, id)
     }
     for (const [id, car] of state.cars) {
       if (car.eliminated) continue
-      const body = physics.cars.get(id)
-      if (body) writeCar(body, car)
-      else placeCar(physics, id, car)
+      writeCarState(physics, id, car, carModel(car.model))
     }
   }
 
@@ -262,16 +284,17 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
     this.localIdBySlot = localPlayerIds(state.players, this.room.sessionId)
     this.localIdSet = new Set(this.localIdBySlot.values())
 
-    // Sprites for cars that appeared, gone for cars that left (positions are set every frame)
-    for (const [id, car] of state.cars) {
-      if (!this.cars.has(id)) this.cars.set(id, this.createCarSprite(car, state.players.get(id)))
-    }
+    // Sprites for cars that appeared, gone for cars that left (positions are set every frame), made again for a picked car
     for (const [id, sprite] of this.cars) {
-      if (!state.cars.has(id)) {
+      if (state.cars.get(id)?.model !== sprite.model) {
         sprite.car.destroy()
+        sprite.trailer?.destroy()
         sprite.danger.destroy()
         this.cars.delete(id)
       }
+    }
+    for (const [id, car] of state.cars) {
+      if (!this.cars.has(id)) this.cars.set(id, this.createCarSprite(car, state.players.get(id)))
     }
 
     if (!this.sim && [...this.localIdSet].some(id => state.cars.has(id))) {
@@ -280,14 +303,17 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
     }
   }
 
-  /** A car painted in its player's colors (CPU cars: their seat's color). */
+  /** A car made from its model, painted in its player's colors (CPU cars: their seat's color); a trailer over it. */
   private createCarSprite(car: CarView, player: PlayerPaintView | undefined): CarSprite {
-    const shape = createCarShape(this, carPaint(player, car.seat))
+    const paint = carPaint(player, car.seat)
+    const model = carModel(car.model)
+    const shape = createCarShape(this, paint, frontDesign(model))
+    const trailer = createTrailerShape(this, paint, model)
     const danger = this.add.text(0, 0, '!', {
       ...textStyle(44, '#ff2020'), fontStyle: 'bold', stroke: '#000000', strokeThickness: 7,
     }).setOrigin(0.5).setVisible(false)
-    this.worldLayer.add([shape, danger])
-    return { car: shape, danger, lives: car.lives, eliminated: car.eliminated, blinkUntil: 0, blinkHz: 0 }
+    this.worldLayer.add(trailer ? [shape, trailer, danger] : [shape, danger])
+    return { model: car.model, car: shape, trailer, danger, lives: car.lives, eliminated: car.eliminated, blinkUntil: 0, blinkHz: 0 }
   }
 
   update(time: number) {
@@ -316,7 +342,8 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
       this.drawCircles(state, time)
       this.positionCars(state, pose, time, roundTick < COUNTDOWN_TICKS)
     }
-    this.motionBlur.update([...this.cars.values()].map(sprite => sprite.car), this.cameras.main)
+    this.motionBlur.update([...this.cars.values()].flatMap(sprite => sprite.trailer ? [sprite.car, sprite.trailer] : [sprite.car]), this.cameras.main)
+    this.carPick.update(state, this.localIdBySlot, this.input.gamepad, this.menuPad, live)
     this.updateRoundHud(roundTick)
   }
 
@@ -344,14 +371,18 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
       const car = state.cars.get(id)
       if (!car) continue
 
-      let x: number, y: number, angle: number
+      let x: number, y: number, angle: number, tx: number, ty: number, ta: number
       if (pose && this.carWorld.cars.has(id)) {
         const f = seatFields(car.seat)
         x = pose[f.x]; y = pose[f.y]; angle = pose[f.angle]
+        tx = pose[f.tx]; ty = pose[f.ty]; ta = pose[f.ta]
       } else {
         x = this.predict.value(car, 'x')
         y = this.predict.value(car, 'y')
         angle = this.predict.value(car, 'angle')
+        tx = this.predict.value(car, 'tx')
+        ty = this.predict.value(car, 'ty')
+        ta = this.predict.value(car, 'ta')
       }
 
       // A lost life (not a new round's lives coming back): blink, faster the fewer are left
@@ -366,6 +397,7 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
 
       const visible = !car.eliminated
       sprite.car.setVisible(visible)
+      sprite.trailer?.setVisible(visible)
       sprite.danger.setVisible(visible && car.danger)
       if (!visible) continue
 
@@ -373,6 +405,7 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
         : countdown && this.localIdSet.has(id) ? COUNTDOWN_BLINK_HZ : 0
       const blinkOff = blinkHz > 0 && Math.floor(time / 1000 * blinkHz * 2) % 2 === 1
       sprite.car.setPosition(x, y).setRotation(angle).setAlpha(blinkOff ? BLINK_ALPHA : 1)
+      sprite.trailer?.setPosition(tx, ty).setRotation(ta).setAlpha(blinkOff ? BLINK_ALPHA : 1)
       if (car.danger) {
         const beat = (Math.sin(time / 1000 * DANGER_PULSE_HZ * 2 * Math.PI) + 1) / 2
         sprite.danger.setPosition(x, y - DANGER_OFFSET).setScale(0.85 + 0.35 * beat).setAlpha(0.6 + 0.4 * beat)
@@ -418,8 +451,9 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
 
   /** The countdown (5, 4, 3, 2, 1, GO!), the winner, and whether we're out of the round. */
   private updateRoundHud(roundTick: number) {
+    // (No countdown while the car pick waits)
     const left = COUNTDOWN_TICKS - roundTick
-    const countdown = left > 0 ? String(Math.ceil(left / TICK_RATE)) : left > -TICK_RATE ? 'GO!' : ''
+    const countdown = this.state?.carPicking ? '' : left > 0 ? String(Math.ceil(left / TICK_RATE)) : left > -TICK_RATE ? 'GO!' : ''
     if (this.countdownText.text !== countdown) this.countdownText.setText(countdown)
 
     const state = this.state
@@ -445,6 +479,7 @@ export class CarArenaRaceGame extends MiniGameParent<RoomStateView> {
   }
 
   protected disposeGame() {
+    this.carPick?.destroy()
     this.motionBlur?.destroy()
     this.motionBlur = undefined
     this.sim?.dispose()
