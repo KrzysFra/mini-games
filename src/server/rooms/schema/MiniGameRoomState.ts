@@ -103,8 +103,66 @@ export const Pill = schema({
   seat: t.uint8(),
   /** CPU pills (not players) are shown under this name; "" for players. */
   name: t.string().default(""),
+  /** pill-volley (`VolleyPillState` in `shared/games/pill-volley/world.ts`): height and jump, team, dive, held buttons. */
+  z: t.float32().default(0),
+  vz: t.float32().default(0),
+  team: t.uint8().default(0),
+  held: t.uint8().default(0),
+  dive: t.uint8().default(0),
+  recover: t.uint8().default(0),
+  diveX: t.float32().default(0),
+  diveY: t.float32().default(0),
+  /** pill-volley: the buttons the server last applied (other pills are predicted with them). */
+  inButtons: t.uint8().default(0),
 })
 export type Pill = SchemaType<typeof Pill>
+
+/**
+ * pill-volley's ball and rules (`VolleyRally` in `shared/games/pill-volley/world.ts`, field by field, and
+ * the ball): set while the game runs, so clients adopt it for prediction and draw the score.
+ */
+export const VolleyState = schema({
+  ballX: t.float32(),
+  ballY: t.float32(),
+  ballZ: t.float32(),
+  ballVX: t.float32(),
+  ballVY: t.float32(),
+  ballVZ: t.float32(),
+  ballSpin: t.float32(),
+  phase: t.string().default("intro"),
+  phaseTick: t.uint32(),
+  tick: t.uint32(),
+  match: t.int32(),
+  servingTeam: t.uint8(),
+  server: t.string().default(""),
+  touchTeam: t.int8().default(-1),
+  touches: t.uint8(),
+  lastToucher: t.string().default(""),
+  lastBlock: t.boolean().default(false),
+  cooldown: t.uint8(),
+  serveInPlay: t.boolean().default(false),
+  netSinceTouch: t.boolean().default(false),
+  score0: t.uint8(),
+  score1: t.uint8(),
+  sets0: t.uint8(),
+  sets1: t.uint8(),
+  serveIndex0: t.uint16(),
+  serveIndex1: t.uint16(),
+  pointWinner: t.int8().default(-1),
+  pointReason: t.string().default(""),
+  setWinner: t.int8().default(-1),
+  matchWinner: t.int8().default(-1),
+  rallyTouches: t.uint16(),
+  contacts: t.uint32(),
+  contactPill: t.string().default(""),
+  contactKind: t.uint8(),
+  bounces: t.uint32(),
+  netHits: t.uint32(),
+  /** The rules (from the room's settings), for the HUD and the clients' prediction. */
+  pointsToWin: t.uint8().default(11),
+  setsToWin: t.uint8().default(1),
+})
+export type VolleyState = SchemaType<typeof VolleyState>
 
 /**
  * One input per connection per fixed tick (`defineInput`), shared by every mini-game that needs
@@ -151,6 +209,8 @@ export const GameSelectionRoomState = schema({
   cars: t.map(Car),
   /** pill-street: one pill per player (by player id) plus CPU pills (`cpu:<n>`) while the game runs. */
   pills: t.map(Pill),
+  /** pill-volley: the ball and the rules' state while the game runs (undefined otherwise). */
+  volley: VolleyState,
   /** car-roquelike: obstacle cars on the road, by id; cleared with each new round. */
   obstacles: t.map(ObstacleCar),
   /** Car games (car-roquelike, car-arena-race): rounds played since the game started; goes up on every restart. */

@@ -17,7 +17,8 @@ Browser-based multiplayer mini-games collection. Early development stage.
 - `npm run loadtest` — `@colyseus/loadtest` with `loadtest/example.ts`
 - `npm run build:glyphs` — regenerates `public/fonts/pad-glyphs.otf` (committed) from `scripts/build-pad-glyphs.ts`
 - `npm run cpu-maps` — the CPU harness (`scripts/cpu-map-harness.ts`) on the `CPU_` car-arena-race maps, once per CPU level
-  (see car-arena-race in Notes); `npm run cpu-duel` — head-to-head CPU levels (win shares, one process per map)
+  (see car-arena-race in Notes); `npm run cpu-duel` — head-to-head CPU levels (win shares, one process per map);
+  `npm run cpu-volley` — pill-volley's CPU harness (`scripts/pill-volley-harness.ts`: CPU-only matches, every team size and skill)
 - Dev-only routes: `/playground`, `/monitor`, `/dev/arena-maps` (disabled when `NODE_ENV=production`)
 
 ## Structure
@@ -78,7 +79,10 @@ src/client/games/      mini-game scenes: registry.ts (`MINI_GAMES` id → scene 
                        SettingsEditor.ts (CPUs, CPU mix, goal ground, map picker)),
                        pill-street/ (see pill-street in Notes: PillStreetGame.ts (the scene), PillCharacter.ts (the
                        pill rig), keyframes.ts (pure keyframe animation: `RigPose`, `IDLE` / `RUN` / `BLINK`,
-                       `CharacterAnimator`), StreetView.ts (backdrop + props as oblique boxes))
+                       `CharacterAnimator`; sport poses / clips for pill-volley), StreetView.ts (backdrop + props as oblique boxes)),
+                       pill-volley/ (see pill-volley in Notes: PillVolleyGame.ts (the scene), CourtView.ts (beach, court,
+                       net; baked into textures), BallView.ts (ball, shadow, trail, landing marker; `Effects`), VolleyHud.ts
+                       (scoreboard, banners), sounds.ts (Web Audio synth), SettingsEditor.ts)
 src/server/devtools/   dev-only routes: jsonFiles.ts (`jsonFilesRouter`: a folder of named JSON files + generated
                        index.ts), arenaMaps.ts (`/dev/arena-maps`), carDesigns.ts (`/dev/car-designs`)
 src/server/games/      server side of mini-games that simulate: registry.ts (`MINI_GAMES` id → `ServerMiniGame`
@@ -86,7 +90,7 @@ src/server/games/      server side of mini-games that simulate: registry.ts (`MI
                        each player's car; `freeSeat`), car-roquelike/CarRoquelikeSim.ts (authoritative matter
                        world), car-arena-race/ (CarArenaRaceSim.ts, CpuDriver.ts (CPU cars: `NavGrid` A*, `cpuTarget`), CpuStrategy.ts (hard CPUs:
                        orange or green, `strategyValues`, `winChance`)), pill-street/PillStreetSim.ts (pills + CPU
-                       wanderers); server/devtools/arenaMaps.ts (dev-only map file route)
+                       wanderers), pill-volley/ (PillVolleySim.ts (teams, CPU fill), VolleyCpu.ts (CPU players)); server/devtools/arenaMaps.ts (dev-only map file route)
 src/shared/games/      per-game shared code. cars/ = what every car game shares: constants.ts (car size, top
                        speed, physics step, handling tuning, `DIRT_SPEED_FACTOR`), controls.ts (input →
                        `CarControls`), handling.ts (axle-model tyre forces from the body's design, `driveCar`), world.ts (`CarPhysics`:
@@ -104,16 +108,20 @@ src/shared/games/      per-game shared code. cars/ = what every car game shares:
                        cpu-mix.ts (CPU levels: `CpuMix`, `cpuLevelsFor`), spawn.ts,
                        round.ts (countdown, lives, win timing, `stepArenaRound`), circles.ts (green / orange circle rules)),
                        pill-street/ (constants.ts (field, `DEPTH_SCALE`, walking), projection.ts (`toScreen`,
-                       `groundAt`, `depthOrder`), world.ts (`PillWorld`, `stepPillWorld`, `PROPS`, `spawnPoint`))
+                       `groundAt`, `depthOrder`; `ObliqueProjection` / `project` with a shear), world.ts (`PillWorld`,
+                       `stepPillWorld`, `PROPS`, `spawnPoint`, walls as `WallRect`s, `WalkTuning`)),
+                       pill-volley/ (constants.ts (court, net, `VOLLEY_VIEW`, jump, reach, shots), ball.ts (`stepBall`,
+                       launches), world.ts (`VolleyWorld`, `stepVolleyWorld`: touches + rules), settings.ts)
 src/server/rooms/MainLobbyRoom.ts   built-in LobbyRoom + player names (join option `name`, `setName` msg)
 src/server/rooms/GameSelectionRoom.ts   the game room (type `my_room`): selection → playing
 src/server/rooms/SandboxRoom.ts   dev-only `sandbox` room (extends GameSelectionRoom)
 src/shared/            code used by BOTH sides: constants, player-name sanitizing, player-colors.ts (`PlayerColors`, default sets, sanitizing), games.ts (`MINI_GAMES`
-                       list: car-roquelike first/default, car-arena-race, pill-street, then placeholders), game-settings.ts (per-game
+                       list: car-roquelike first/default, car-arena-race, pill-volley, pill-street, then placeholders), game-settings.ts (per-game
                        room settings sanitizers),
                        pure simulation logic
 public/                static assets (served at /, e.g. 'assets/block.png'; fonts/pad-glyphs.otf)
-scripts/               dev tools run with tsx: build-pad-glyphs.ts (the `PadGlyphs` font, via `opentype.js`)
+scripts/               dev tools run with tsx: build-pad-glyphs.ts (the `PadGlyphs` font, via `opentype.js`),
+                       cpu-map-harness.ts, pill-volley-harness.ts (the CPU harnesses)
 test/                  server tests; all files share one booted server via `test/server.ts`
 ```
 Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`, `shared/games/<game>/`.
@@ -153,7 +161,7 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   Simulation runs on a fixed timestep (`setFixedTimestep`, `TICK_RATE` in `shared/constants.ts`).
   `GameSelectionRoom` has one input schema for every mini-game, `GameInput`: per connection, one slot per
   local player (`x`, `y`, `buttons` = slot 0, `x1`/`y1`/`b1`..`x3`/`y3`/`b3`; axes clamped to -1..1,
-  `buttons` bitmask, see `INPUT_BUTTONS`; read with `slotInput`); an empty tick repeats the connection's last
+  `buttons` bitmask of held buttons, see `INPUT_BUTTONS`: `ACTION` = A, `SECONDARY` = X; read with `slotInput`); an empty tick repeats the connection's last
   input (`idle`). Its fixed tick steps the running `ServerMiniGame` (created by `startGame()` when `phase`
   becomes `"playing"`, disposed by `stopGame()`), which takes exactly one input per **connection** per tick
   (`inputs.get(sessionId).next()`, then each of its players' slots), never one per player.
@@ -499,7 +507,56 @@ Target layout as games are added: `server/games/<game>/`, `client/games/<game>/`
   hidden when it faces away, shoulders / hips spreading apart seen from the front. Animation is keyframed
   (`keyframes.ts`, no Phaser, tested): `RigPose` numbers per key, eased key to key; idle loops on time, run on distance
   walked (`RUN_STRIDE`, so the feet keep up), cross-faded by speed (`runWeight`), a blink on its own clock. Y toggles a
-  physics footprint overlay, Back escapes. Tests: `pill-street.test.ts`.
+  physics footprint overlay, Back escapes. Tests: `pill-street.test.ts`. Its pieces are built to be reused (pill-volley):
+  `createPillWorld(props, walls)`, `walkPill(…, tuning)`, `project(ObliqueProjection, …)` (a shear: screen x += y × shear),
+  `CharacterAnimator.setHold(loop)` (a held pose eased in / out) and `play(clip)` (a one-shot over everything),
+  `PillCharacter.place(x, y, depth, lift)` (in the air: the shadow stays down) and its `size`.
+- **pill-volley** (beach volleyball, built on pill-street): a top-down court centered on the net (`constants.ts`: x along
+  it, team 0 left / x < 0, team 1 right; y across, +y towards the viewer; z height), drawn through `VOLLEY_VIEW`:
+  pill-street's depth squash plus a shear of 0.3, so the net (the plane x = 0, which pill-street's projection would show
+  edge-on) reads as a fence going away from us. With the shear the viewer looks from the left: the right team is behind
+  the net, the left in front (`inFrontOfPlaneX`); layers: ground, shadows / rings / landing marker, right team, net, left
+  team (the ball moves between those two bands by its side), names, effects, HUD. The court, beach and net are drawn
+  once into textures (`CourtView`). The world (`world.ts`, pure, tested) is pill-street's ground world (matter circles,
+  walls round the run-off, the net a wall all the way across) plus per pill `z` / `vz` (A jumps, `PILL_GRAVITY`), a dive
+  (X: a lunge along the stick, `DIVE_TICKS`, then `DIVE_RECOVER_TICKS` in the sand, no control), the held buttons
+  (`held`: presses are edges); the ball (`ball.ts`: a 3D point flight, exact under gravity, net below the tape bounces it
+  back, the tape pops it over, sand bounces and rolls; landing pulled back to where it met the sand); and the rules
+  (`VolleyRally`, mirrored field by field by `state.volley`, `RALLY_FIELDS`). Touches: the ball meeting a pill's reach
+  (standing: `GROUND_REACH` round, `GROUND_REACH_LOW..HIGH` up, coming down; diving: wider and lower; in the air:
+  `AIR_REACH`, `AIR_REACH_LOW..HIGH` above the feet); the first pill by seat that may touch it does. On the ground it's
+  automatic, by the team's touch count: pass (or dig: a hard-hit ball) to the setter's spot (`SET_ZONE_X` off the net),
+  set to the teammate nearest the attack line (`ATTACK_ZONE_X`), then over the net (a lob). In the air it's a spike
+  (`SPIKE_SPEED`, the flattest shot at the aim that clears the net, else into it; below the net's height: a tip), or at
+  the net against the other team's ball coming over, a block (not one of the three touches). The stick aims serves,
+  spikes and balls sent over (towards the net = short, away = deep, up / down = far / near side; neutral = cross court);
+  passes and sets aim themselves. Every touch scatters from its target (more off the reach's center, more against a
+  hard ball) and may be a mishit (`shankChance`), all from a hash of the contact count and seat (deterministic). Rules:
+  rally scoring; three touches a team, nobody twice in a row (a team of one may; after a block the blocker may); the
+  serving team can't touch its own serve; a ball coming down in = the other side's point (`ace` untouched, `kill` a
+  spike, `block`, `net` off the net, else `in`), out = the last touching team loses it; a side-out passes the serve to
+  the next pill of the winning team (`serveIndex*`, by seat). Phases: `intro` (3 s, everyone lined up, `formationSpot`)
+  → `serve` (the server behind its line, walks along it; A after `SERVE_MIN_TICKS`, or on its own after
+  `SERVE_AUTO_TICKS`) → `toss` → `rally` → `point` (2.2 s; the next server walks to its spot) → next serve, or `setOver`
+  (sets to `pointsToWin`, two clear, capped at +6) / `matchOver` (best of `bestOf`), then a new match. Settings
+  (`settings.ts`): `pointsToWin` 3..25 (11), `bestOf` 1 / 3 / 5, `teamSize` 1..4 (2), `cpus` (on), `cpuSkill` easy /
+  normal / hard. Server (`PillVolleySim`): players alternate between the teams as they come (a couch splits up), CPU
+  pills (`cpu:<n>`) fill both teams to `teamSize` (or the bigger team's players); a joiner takes a CPU's place on the
+  team with fewer players, a leaver's place goes to a CPU. CPUs (`VolleyCpu.ts`): forecast the ball (`stepBall`), the
+  team's pill that gets there first takes it (players are trusted if near or heading there), the others go to the
+  next touch's spot or cover; a third touch near the net is jumped for (timed on the forecast), the front CPU blocks
+  the other team's set, late balls are dived for, shots aim for the biggest gap; skill = reaction, pace, spot error,
+  misjudged balls, spike / block / dive chances, leaving balls going out. The CPU harness (`scripts/pill-volley-harness.ts`,
+  `npm run cpu-volley`, used by the tests) plays CPU-only matches and reports points, reasons, touches per point,
+  returns, contacts by kind, matches and stalled phases. Client (`PillVolleyGame`): predicts with `predict.sim` like
+  pill-street (pose per seat: x, y, z, facing, speed; the ball), adopts pills, ball and rules on every ack; touches,
+  bounces and net hits are counters in the world, so each plays its clip (`BUMP`, `SET`, `SPIKE`, `BLOCK`, `SERVE`),
+  sound and burst / sand puff once; held poses for the air, a dive, holding / tossing the serve, cheering / slumping
+  after a point, ready in a rally; standing pills turn to watch the ball. The landing marker is where the forecast
+  flight comes down to `CONTACT_MARK_Z` (stand on it to play the ball), in the color of that side's team; hints over our
+  pills: "A serve", "Your ball!" (the only teammate allowed the next touch). A / X held are read from the pads; a slot's
+  buttons count only once let go (the A that took the slot, or readied up, does nothing). Back escapes. Tests:
+  `pill-volley.test.ts` (ball, touches, rules, settings, room, CPU harness).
 - **Dev tools** (local only): put `VITE_DEVTOOL=<tool id>` in `.env.local` and restart `npm run dev`; `main.ts`
   starts that tool (`devtools/registry.ts`, lazy) instead of the Lobby. Builds leave them out: `DEV_TOOL` and the
   registry import sit behind `import.meta.env.DEV` (false in builds), and their server routes are only mounted

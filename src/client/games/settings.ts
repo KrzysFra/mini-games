@@ -1,5 +1,6 @@
 import { createArenaSettingsEditor } from './car-arena-race/SettingsEditor'
 import { createCarSettingsEditor } from './car-roquelike/SettingsEditor'
+import { createVolleySettingsEditor } from './pill-volley/SettingsEditor'
 
 /**
  * Editors for the mini-games' room settings (the gear in the game selection room), by `MINI_GAMES`
@@ -50,6 +51,7 @@ export type SettingsEditorFactory = (send: (settings: object | null) => void, co
 const SETTINGS_EDITORS: Record<string, SettingsEditorFactory> = {
   'car-roquelike': createCarSettingsEditor,
   'car-arena-race': createArenaSettingsEditor,
+  'pill-volley': createVolleySettingsEditor,
 }
 
 export const settingsEditor = (id: string): SettingsEditorFactory | undefined => SETTINGS_EDITORS[id]

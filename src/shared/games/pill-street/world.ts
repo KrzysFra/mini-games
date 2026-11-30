@@ -63,6 +63,31 @@ export interface PillWorld {
 /** Walls this thick go round the walkable ground. */
 const WALL_THICKNESS = 400;
 
+/** A static wall's footprint: an axis-aligned rectangle by its center and size (field units). */
+export interface WallRect {
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+}
+
+/** Thick walls round a rectangle of walkable ground (its inner edges on the rectangle's edges). */
+export function wallsAround(left: number, top: number, right: number, bottom: number, t = WALL_THICKNESS): WallRect[] {
+  const cx = (left + right) / 2;
+  const cy = (top + bottom) / 2;
+  const w = right - left;
+  const d = bottom - top;
+  return [
+    { x: cx, y: top - t / 2, width: w + 2 * t, depth: t },
+    { x: cx, y: bottom + t / 2, width: w + 2 * t, depth: t },
+    { x: left - t / 2, y: cy, width: t, depth: d + 2 * t },
+    { x: right + t / 2, y: cy, width: t, depth: d + 2 * t },
+  ];
+}
+
+/** pill-street's walls: the back wall's front face at `BACK_WALL_Y`, the street's bottom edge, the sides. */
+export const streetWalls = (): WallRect[] => wallsAround(0, BACK_WALL_Y, FIELD_WIDTH, FIELD_DEPTH);
+
 /** Where each seat stands at the start: two rows of four in the middle of the street. */
 export function spawnPoint(seat: number): PillSnapshot {
   const column = seat % 4;
@@ -77,16 +102,13 @@ export function spawnPoint(seat: number): PillSnapshot {
   };
 }
 
-export function createPillWorld(props: readonly Prop[] = PROPS): PillWorld {
+/**
+ * A pill world with `props` (default: the street's) and static `walls` (default: round the street;
+ * other games give their own ground's).
+ */
+export function createPillWorld(props: readonly Prop[] = PROPS, wallRects: readonly WallRect[] = streetWalls()): PillWorld {
   const engine = Engine.create({ gravity: { x: 0, y: 0, scale: 0 } });
-  const t = WALL_THICKNESS;
-  const walls = [
-    // The back wall's front face at BACK_WALL_Y, the street's bottom edge, the sides
-    Bodies.rectangle(FIELD_WIDTH / 2, BACK_WALL_Y - t / 2, FIELD_WIDTH + 2 * t, t, { isStatic: true, label: "wall" }),
-    Bodies.rectangle(FIELD_WIDTH / 2, FIELD_DEPTH + t / 2, FIELD_WIDTH + 2 * t, t, { isStatic: true, label: "wall" }),
-    Bodies.rectangle(-t / 2, FIELD_DEPTH / 2, t, FIELD_DEPTH + 2 * t, { isStatic: true, label: "wall" }),
-    Bodies.rectangle(FIELD_WIDTH + t / 2, FIELD_DEPTH / 2, t, FIELD_DEPTH + 2 * t, { isStatic: true, label: "wall" }),
-  ];
+  const walls = wallRects.map(w => Bodies.rectangle(w.x, w.y, w.width, w.depth, { isStatic: true, label: "wall" }));
   const propBodies = props.map(prop =>
     Bodies.rectangle(prop.x, prop.y, prop.width, prop.depth, { isStatic: true, label: `prop:${prop.kind}` }));
   Composite.add(engine.world, [...walls, ...propBodies]);
@@ -159,24 +181,35 @@ function clampInput(input: PillInput | undefined, out: PillInput): PillInput {
 
 const scratchInput: PillInput = { x: 0, y: 0 };
 
+/** How a pill walks: full-stick speed, and how fast it gets there / stops (field units per second, per second²). */
+export interface WalkTuning {
+  speed: number;
+  accel: number;
+  decel: number;
+}
+
+/** pill-street's walking. */
+export const STREET_WALK: WalkTuning = { speed: WALK_SPEED, accel: WALK_ACCEL, decel: WALK_DECEL };
+
 /**
  * One physics step's walking for one pill (before `Engine.update`): its velocity moves towards the
  * wanted one by at most the step's acceleration (deceleration while slowing down), and it turns to
- * face the stick at once (the client smooths the turn on screen).
+ * face the stick at once (the client smooths the turn on screen). `tuning`: the street's by default.
  */
-export function walkPill(world: PillWorld, id: string, body: Matter.Body, input: PillInput | undefined, dtMs: number): void {
+export function walkPill(world: PillWorld, id: string, body: Matter.Body, input: PillInput | undefined, dtMs: number,
+  tuning: WalkTuning = STREET_WALK): void {
   const wanted = clampInput(input, scratchInput);
   // Field units per second → matter's velocity unit
   const perStep = MATTER_BASE_DELTA_MS / 1000;
-  const targetX = wanted.x * WALK_SPEED * perStep;
-  const targetY = wanted.y * WALK_SPEED * perStep;
+  const targetX = wanted.x * tuning.speed * perStep;
+  const targetY = wanted.y * tuning.speed * perStep;
   const dx = targetX - body.velocity.x;
   const dy = targetY - body.velocity.y;
   const change = Math.hypot(dx, dy);
   if (change > 0) {
     const slowing = Math.hypot(targetX, targetY) < Math.hypot(body.velocity.x, body.velocity.y);
     // Velocity change allowed this step, in matter units
-    const limit = (slowing ? WALK_DECEL : WALK_ACCEL) * (dtMs / 1000) * perStep;
+    const limit = (slowing ? tuning.decel : tuning.accel) * (dtMs / 1000) * perStep;
     const k = change > limit ? limit / change : 1;
     Body.setVelocity(body, { x: body.velocity.x + dx * k, y: body.velocity.y + dy * k });
   }

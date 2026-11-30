@@ -129,9 +129,106 @@ export const RUN_BLEND_SPEED = 160
 /** How much of the run pose a pill moving at `speed` shows (0 standing .. 1 running). */
 export const runWeight = (speed: number): number => smooth(Math.min(1, Math.max(0, speed / RUN_BLEND_SPEED)))
 
+// ---------------------------------------------------------------------------------------------
+// Sport poses (pill-volley): held states and one-shot clips. Arm angles: 0 hanging, π/2 straight
+// ahead, π straight up, beyond π behind the head.
+
+/** A held state eases in / out at this rate (per second, exponential). */
+export const HOLD_BLEND_RATE = 16
+/** A clip eases in over this share of its length and out over this one. */
+export const CLIP_FADE_IN = 0.12
+export const CLIP_FADE_OUT = 0.3
+
+const still = (duration: number, values: Partial<RigPose>): Animation => ({ duration, keys: [{ t: 0, pose: pose(values) }] })
+
+/** In the air: knees tucked, both arms up ready to hit. */
+export const AIR = still(1, {
+  bodyY: 2, stretch: 0.07, lean: -0.05, nearArm: 2.75, farArm: 2.45, elbow: -0.35, nearLeg: 0.45, farLeg: -0.25,
+  nearLift: 11, farLift: 8,
+})
+
+/** Diving: flat out forward in the sand, arms stretched ahead. */
+export const DIVE = still(1, {
+  bodyY: -15, stretch: -0.04, lean: 1.25, nearArm: 1.75, farArm: 1.6, elbow: 0, nearLeg: -1.15, farLeg: -0.95,
+  nearLift: 6, farLift: 4,
+})
+
+/** Waiting to serve: the ball held out in front. */
+export const HOLD_BALL = still(1, { bodyY: -1, lean: 0.06, nearArm: 1.15, farArm: 0.95, elbow: 0.55 })
+
+/** The toss: one arm up after the ball, the hitting arm cocked behind the head. */
+export const TOSS = still(1, { bodyY: 2, stretch: 0.05, lean: -0.08, nearArm: 2.85, farArm: 3.55, elbow: -1.1 })
+
+/** Ready for the ball (the rally on, standing): knees bent, arms out front, low. */
+export const READY = still(1, { bodyY: -4, stretch: -0.05, lean: 0.14, nearArm: 0.55, farArm: 0.45, elbow: 0.5 })
+
+/** Lost the point: a little slumped, eyes half shut. */
+export const SLUMP = still(1, { bodyY: -3, stretch: -0.06, lean: 0.32, nearArm: 0.05, farArm: -0.05, elbow: 0.05, eyeOpen: 0.5 })
+
+/** Won the point: hopping on the spot, both arms waving overhead. */
+export const CHEER: Animation = {
+  duration: 0.55,
+  keys: [
+    { t: 0, ease: easeOut, pose: pose({ bodyY: 0, stretch: -0.06, nearArm: 2.7, farArm: 3.3, elbow: 0.2 }) },
+    { t: 0.5, ease: easeIn, pose: pose({ bodyY: 12, stretch: 0.08, nearArm: 3.3, farArm: 2.7, elbow: -0.2, nearLift: 6, farLift: 6 }) },
+  ],
+}
+
+/** A forearm pass (bump): a quick squat, arms straight out low and joined, then a lift. */
+export const BUMP: Animation = {
+  duration: 0.42,
+  keys: [
+    { t: 0, ease: easeOut, pose: pose({ bodyY: -7, stretch: -0.09, lean: 0.28, nearArm: 0.85, farArm: 0.85, elbow: 0, nearLeg: 0.3, farLeg: -0.3 }) },
+    { t: 0.45, pose: pose({ bodyY: 3, stretch: 0.06, lean: 0.08, nearArm: 1.35, farArm: 1.35, elbow: 0, nearLeg: 0.15, farLeg: -0.15 }) },
+    { t: 1, pose: pose({ bodyY: 0, stretch: 0, lean: 0.1, nearArm: 1.1, farArm: 1.1, elbow: 0.1 }) },
+  ],
+}
+
+/** A set: hands up over the forehead, bent, then pushed up straight. */
+export const SET: Animation = {
+  duration: 0.4,
+  keys: [
+    { t: 0, ease: easeOut, pose: pose({ bodyY: -4, stretch: -0.05, lean: -0.06, nearArm: 2.55, farArm: 2.45, elbow: 1.1 }) },
+    { t: 0.45, pose: pose({ bodyY: 5, stretch: 0.08, lean: -0.1, nearArm: 2.95, farArm: 2.85, elbow: 0.08 }) },
+    { t: 1, pose: pose({ bodyY: 2, stretch: 0.03, nearArm: 2.7, farArm: 2.6, elbow: 0.2 }) },
+  ],
+}
+
+/** A spike: the hitting arm cocked behind the head, whipped over and down through the ball. */
+export const SPIKE: Animation = {
+  duration: 0.34,
+  keys: [
+    { t: 0, ease: easeIn, pose: pose({ bodyY: 2, stretch: 0.04, lean: -0.22, nearArm: 3.75, farArm: 2.2, elbow: -1.3, nearLift: 11, farLift: 8, nearLeg: 0.4, farLeg: -0.2 }) },
+    { t: 0.3, ease: easeOut, pose: pose({ bodyY: 3, stretch: 0.09, lean: 0.05, nearArm: 2.55, farArm: 1.6, elbow: 0, nearLift: 10, farLift: 9, nearLeg: 0.3, farLeg: -0.1 }) },
+    { t: 0.65, pose: pose({ bodyY: 1, stretch: -0.02, lean: 0.36, nearArm: 0.55, farArm: 1.0, elbow: 0.25, nearLift: 9, farLift: 9, nearLeg: 0.2, farLeg: 0.1 }) },
+    { t: 1, pose: pose({ bodyY: 0, lean: 0.25, nearArm: 0.4, farArm: 0.8, elbow: 0.3, nearLift: 6, farLift: 6 }) },
+  ],
+}
+
+/** A block: both arms shot straight up, hands wide. */
+export const BLOCK: Animation = {
+  duration: 0.36,
+  keys: [
+    { t: 0, ease: easeOut, pose: pose({ stretch: 0.1, lean: 0.06, nearArm: 2.95, farArm: 2.95, elbow: 0, nearLift: 6, farLift: 6 }) },
+    { t: 1, pose: pose({ stretch: 0.06, lean: 0.12, nearArm: 2.7, farArm: 2.7, elbow: 0.1, nearLift: 6, farLift: 6 }) },
+  ],
+}
+
+/** A serve: the arm over the top through the ball, then down. */
+export const SERVE: Animation = {
+  duration: 0.36,
+  keys: [
+    { t: 0, ease: easeIn, pose: pose({ bodyY: 2, lean: -0.15, nearArm: 2.4, farArm: 3.7, elbow: -1.2 }) },
+    { t: 0.3, ease: easeOut, pose: pose({ bodyY: 3, stretch: 0.07, lean: 0.05, nearArm: 1.4, farArm: 2.6, elbow: 0 }) },
+    { t: 1, pose: pose({ lean: 0.3, nearArm: 0.6, farArm: 0.7, elbow: 0.25, nearLeg: 0.35, farLeg: -0.2 }) },
+  ],
+}
+
 /**
  * Per-character animation clock: idle runs on time, run on distance walked (so the stride matches
- * the speed), a blink on its own loop. `update` advances it and returns the blended pose.
+ * the speed), a blink on its own loop. `update` advances it and returns the blended pose. Games may
+ * add a held state on top (`setHold`: a looping animation, e.g. in the air, eased in and out) and a
+ * one-shot clip over everything (`play`: e.g. a bump, eased in fast and out slower).
  */
 export class CharacterAnimator {
   private idlePhase: number
@@ -142,6 +239,13 @@ export class CharacterAnimator {
   private readonly idle = restPose()
   private readonly run = restPose()
   private readonly blink = restPose()
+  private hold: Animation | undefined
+  private holdPhase = 0
+  private holdWeight = 0
+  private readonly holdPose = restPose()
+  private clip: Animation | undefined
+  private clipTime = 0
+  private readonly clipPose = restPose()
   readonly pose = restPose()
 
   /** `seed` (0..1) spreads characters' idle and blink timing so they don't all breathe in step. */
@@ -168,8 +272,48 @@ export class CharacterAnimator {
     sampleAnimation(RUN, this.runPhase, this.run)
     sampleAnimation(BLINK, this.blinkPhase, this.blink)
     mixPoses(this.idle, this.run, this.weight, this.pose)
+
+    // The held state, eased in and out (the last sampled pose fades out once it's let go)
+    const holdTarget = this.hold ? 1 : 0
+    this.holdWeight += (holdTarget - this.holdWeight) * Math.min(1, dt * HOLD_BLEND_RATE)
+    if (this.hold) {
+      this.holdPhase += dt / this.hold.duration
+      sampleAnimation(this.hold, this.holdPhase, this.holdPose)
+    }
+    if (this.holdWeight > 0.001) mixPoses(this.pose, this.holdPose, this.holdWeight, this.pose)
+
+    // The one-shot clip: in over `CLIP_FADE_IN` of its length, out over `CLIP_FADE_OUT`
+    if (this.clip) {
+      this.clipTime += dt
+      const t = this.clipTime / this.clip.duration
+      if (t >= 1) {
+        this.clip = undefined
+      } else {
+        sampleAnimation(this.clip, Math.min(t, 0.999), this.clipPose)
+        const w = smooth(Math.min(1, t / CLIP_FADE_IN, (1 - t) / CLIP_FADE_OUT))
+        mixPoses(this.pose, this.clipPose, w, this.pose)
+      }
+    }
     this.pose.eyeOpen = Math.min(this.pose.eyeOpen, this.blink.eyeOpen)
     return this.pose
+  }
+
+  /** Hold `animation` (looping) on top of idle / run until it's set to another one or undefined. */
+  setHold(animation: Animation | undefined) {
+    if (animation === this.hold) return
+    if (animation && !this.hold) this.holdPhase = 0
+    this.hold = animation
+  }
+
+  /** Play `clip` once over everything (from its start; a clip already playing is cut). */
+  play(clip: Animation) {
+    this.clip = clip
+    this.clipTime = 0
+  }
+
+  /** The clip playing (undefined: none). */
+  get playing(): Animation | undefined {
+    return this.clip
   }
 
   /** The current idle → run cross-fade (0..1). */

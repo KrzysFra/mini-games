@@ -2,7 +2,7 @@ import type { GameObjects, Scene } from 'phaser'
 import { DEPTH_SCALE, PILL_RADIUS } from '@shared/games/pill-street/constants'
 import type { PlayerColors } from '@shared/player-colors'
 import { textStyle } from '@core/ui'
-import { CharacterAnimator, type RigPose } from './keyframes'
+import { CharacterAnimator, type Animation, type RigPose } from './keyframes'
 
 /**
  * One pill-street character: a pill standing upright on the ground (border = outline, main = top
@@ -66,11 +66,14 @@ export class PillCharacter {
   private faceX = 0
   private faceY = 1
   private side = 1
+  /** Size relative to pill-street's pills (1). */
+  private readonly size: number
 
-  constructor(scene: Scene, colors: PlayerColors, name: string, local: boolean, seed: number) {
+  constructor(scene: Scene, colors: PlayerColors, name: string, local: boolean, seed: number, size = 1) {
+    this.size = size
     this.colors = colors
     this.animator = new CharacterAnimator(seed)
-    this.shadow = scene.add.ellipse(0, 0, PILL_RADIUS * 2.15, PILL_RADIUS * 2.15 * DEPTH_SCALE, 0x000000, 0.3)
+    this.shadow = scene.add.ellipse(0, 0, PILL_RADIUS * 2.15 * size, PILL_RADIUS * 2.15 * DEPTH_SCALE * size, 0x000000, 0.3)
     this.legs = scene.add.graphics()
     this.farArm = scene.add.graphics()
     this.pill = scene.add.graphics()
@@ -95,11 +98,25 @@ export class PillCharacter {
     if (this.label.text !== name) this.label.setText(name)
   }
 
-  /** Stand on screen point (x, y) (the ground under its center), drawn in depth order `depth`. */
-  place(x: number, y: number, depth: number) {
-    this.root.setPosition(x, y).setDepth(depth)
-    this.shadow.setPosition(x, y)
-    this.label.setPosition(x, y - CHARACTER_HEIGHT - 26)
+  /**
+   * Stand on screen point (x, y) (the ground under its center), drawn in depth order `depth`; `lift`
+   * pixels up in the air (a jump: the shadow stays on the ground, smaller and fainter).
+   */
+  place(x: number, y: number, depth: number, lift = 0) {
+    this.root.setPosition(x, y - lift).setDepth(depth)
+    const shrink = 1 / (1 + lift / 160)
+    this.shadow.setPosition(x, y).setScale(shrink).setAlpha(0.3 + 0.7 * shrink)
+    this.label.setPosition(x, y - lift - CHARACTER_HEIGHT * this.size - 26)
+  }
+
+  /** Hold a looping pose over idle / run (undefined: back to them), eased (`CharacterAnimator.setHold`). */
+  setHold(animation: Animation | undefined) {
+    this.animator.setHold(animation)
+  }
+
+  /** Play a one-shot clip over everything (`CharacterAnimator.play`). */
+  play(clip: Animation) {
+    this.animator.play(clip)
   }
 
   setVisible(visible: boolean) {
@@ -121,7 +138,7 @@ export class PillCharacter {
     const fy = this.faceY / length
     if (fx > FLIP_THRESHOLD) this.side = 1
     else if (fx < -FLIP_THRESHOLD) this.side = -1
-    this.rig.setScale(this.side * RIG_SCALE, RIG_SCALE)
+    this.rig.setScale(this.side * RIG_SCALE * this.size, RIG_SCALE * this.size)
 
     const pose = this.animator.update(dt, speed)
     this.draw(pose, Math.abs(fx), fy)

@@ -16,10 +16,12 @@ export const NAME_MAX_LENGTH = 12;
 
 /** Bits of the `buttons` field of a player's per-tick input. */
 export const INPUT_BUTTONS = {
-  /** Unused by the car games (no handbrake); kept on the wire for future actions. */
+  /** The pad's A button (held). Unused by the car games (no handbrake); pill-volley: jump / spike / serve. */
   ACTION: 1,
+  /** The pad's X button (held). pill-volley: dive. */
+  SECONDARY: 2,
 } as const;
-export const INPUT_BUTTONS_MASK = 0b1;
+export const INPUT_BUTTONS_MASK = 0b11;
 
 /** Seats in a game room; the selection screen shows one player slot per seat. */
 export const MAX_PLAYERS_PER_ROOM = 8;
